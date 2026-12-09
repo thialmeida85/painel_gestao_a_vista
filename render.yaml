@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: painel-comercial-tv
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
