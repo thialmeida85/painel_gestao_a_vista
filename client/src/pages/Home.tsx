@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { ArrowLeft, ArrowRight, BarChart3, CirclePause, CirclePlay, Expand, FileSpreadsheet, Maximize, Settings2, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, CirclePause, CirclePlay, Expand, FileSpreadsheet, Maximize, Settings2 } from "lucide-react";
 import DashboardScreen from "@/components/dashboard/DashboardScreens";
 import { calculateDashboard } from "@/data/analytics";
 import type { DatasetKind, ImportedDataset, LocalSettings } from "@/data/types";
 import { DEFAULT_SETTINGS } from "@/data/types";
 import { getAllDatasets, getLocalSettings } from "@/storage/localStore";
+import { useTheme } from "@/contexts/ThemeContext";
 
 const SCREENS = [
   { title: "Vendas & Conversão", short: "Vendas", code: "01" },
@@ -20,6 +21,7 @@ const tonnes = (value: number | null) => value === null ? "—" : `${(value / 10
 const percent = (value: number | null) => value === null ? "—" : `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 
 export default function Home() {
+  const { theme } = useTheme();
   const [datasets, setDatasets] = useState<Partial<Record<DatasetKind, ImportedDataset>>>({});
   const [settings, setSettings] = useState<LocalSettings>(DEFAULT_SETTINGS);
   const [screen, setScreen] = useState(0);
@@ -134,7 +136,11 @@ export default function Home() {
   return <main className={`tv-shell ${paused ? "is-manual" : "is-running"}`}>
     <header className="tv-header">
       <div className="brand-block">
-        <div className="brand-mark"><TrendingUp size={22} strokeWidth={2.2} /></div>
+        <img
+          className="brand-logo"
+          src={theme === "dark" ? "/brand/logo-grupo-abr-dark.png" : "/brand/logo-grupo-abr-light.png"}
+          alt="Grupo ABR - Seu parceiro de aço"
+        />
         <div className="brand-name"><span>PAINEL</span><strong>COMERCIAL</strong></div>
         <span className="brand-divider" />
         <div className="live-status"><span className={`live-dot ${paused ? "paused" : ""}`} />{paused ? "MANUAL" : "AO VIVO"}</div>

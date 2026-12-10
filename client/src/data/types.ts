@@ -7,6 +7,7 @@ export interface FieldDefinition {
   label: string;
   required?: boolean;
   aliases: string[];
+  autoSuggest?: boolean;
   help?: string;
 }
 
@@ -34,7 +35,7 @@ export interface LocalSettings {
 
 const salesFields: FieldDefinition[] = [
   { key: "date", label: "Data do faturamento", required: true, aliases: ["Data Nota Fiscal", "Data de Faturamento", "Data Faturamento", "Data Documento Pedido", "data", "data_venda"] },
-  { key: "revenue", label: "Faturamento em R$", required: true, aliases: ["Fat R$", "Faturamento", "Total", "Valor Faturado", "faturamento"] },
+  { key: "revenue", label: "Faturamento em R$", required: true, aliases: ["Fat R$", "Faturamento", "Valor Faturado", "Total", "faturamento"] },
   { key: "weight", label: "Peso em kg", aliases: ["Peso NF", "Peso", "Peso kg", "peso_kg", "Peso Total"] },
   { key: "channel", label: "Canal", aliases: ["CanaL", "Canal", "channel"] },
   { key: "seller", label: "Vendedor", aliases: ["Vendedor", "Representante", "seller"] },
@@ -62,7 +63,8 @@ export const DATASET_DEFINITIONS: DatasetDefinition[] = [
     fields: [
       { key: "date", label: "Data da cotação", required: true, aliases: ["DataCotacao", "Data Cotação", "data_cotacao"] },
       { key: "quoteId", label: "Identificador da cotação", required: true, aliases: ["NumeroCotacao", "id_cotacao"] },
-      { key: "negotiationId", label: "Identificador da negociação (opcional)", aliases: ["ChaveEsboco", "id_oportunidade", "chave_negociacao"], help: "Confirme se este campo representa a mesma negociação ao longo de várias cotações. Sem ele, a taxa será identificada como conversão por cotação." },
+      { key: "quoteTime", label: "Hora de inclusão da cotação", aliases: ["HoraAdicaoCotacao", "Hora Cotação"] },
+      { key: "negotiationId", label: "Identificador da negociação (opcional)", aliases: ["ChaveEsboco", "id_oportunidade", "chave_negociacao"], autoSuggest: false, help: "Confirme se este campo representa a mesma negociação ao longo de várias cotações. Sem ele, a taxa será identificada como conversão por cotação." },
       { key: "customerId", label: "Código do cliente", aliases: ["CodCliente", "Cód. Cliente", "id_cliente"] },
       { key: "customer", label: "Nome do cliente", aliases: ["Cliente", "Nome do Cliente"] },
       { key: "seller", label: "Vendedor", aliases: ["Vendedor", "Representante"] },
@@ -147,9 +149,15 @@ export function suggestMappings(kind: DatasetKind, headers: string[]) {
   const normalizedHeaders = headers.map((header) => normalizeHeader(header));
   const mappings: Record<string, string> = {};
   for (const field of definition.fields) {
-    const aliasKeys = [field.label, ...field.aliases].map(normalizeHeader);
-    const index = normalizedHeaders.findIndex((header) => aliasKeys.includes(header));
-    mappings[field.key] = index >= 0 ? headers[index] : "";
+    if (field.autoSuggest === false) {
+      mappings[field.key] = "";
+      continue;
+    }
+    const aliasKeys = [...field.aliases, field.label].map(normalizeHeader);
+    mappings[field.key] = aliasKeys
+      .map((alias) => normalizedHeaders.findIndex((header) => header === alias))
+      .filter((index) => index >= 0)
+      .map((index) => headers[index])[0] ?? "";
   }
   return mappings;
 }

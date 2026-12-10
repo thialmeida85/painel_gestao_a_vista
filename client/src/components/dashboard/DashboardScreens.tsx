@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, BarChart3, CircleHelp, Factory, Gauge, Package, ShoppingCart, Users, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, BarChart3, CircleHelp, Factory, Gauge, ShoppingCart, Users, Wallet } from "lucide-react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -54,9 +54,8 @@ function ScreenSales({ model }: { model: DashboardModel }) {
   const retailTotal = retail.reduce((sum, item) => ({ revenue: sum.revenue + item.revenue, weight: sum.weight + item.weight, targetRevenue: sum.targetRevenue === null || item.targetRevenue === null ? null : sum.targetRevenue + item.targetRevenue, targetWeight: sum.targetWeight === null || item.targetWeight === null ? null : sum.targetWeight + item.targetWeight }), { revenue: 0, weight: 0, targetRevenue: 0 as number | null, targetWeight: 0 as number | null });
   const wholesaleTotal = wholesale.reduce((sum, item) => ({ revenue: sum.revenue + item.revenue, weight: sum.weight + item.weight, targetRevenue: sum.targetRevenue === null || item.targetRevenue === null ? null : sum.targetRevenue + item.targetRevenue, targetWeight: sum.targetWeight === null || item.targetWeight === null ? null : sum.targetWeight + item.targetWeight }), { revenue: 0, weight: 0, targetRevenue: 0 as number | null, targetWeight: 0 as number | null });
   return <div className="screen-content sales-screen">
-    <div className="metric-grid four">
-      <MetricCard title="Faturamento do mês" value={kValue(model.revenue, compactMoney)} detail={`${number.format(model.orderCount)} notas/pedidos`} icon={Wallet} tone="cyan" />
-      <MetricCard title="Peso total" value={model.weight === null ? "—" : `${(model.weight / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} t`} detail={model.weight === null ? "Importe a coluna Peso" : `${number.format(model.weight)} kg realizados`} icon={Package} tone="green" progress={model.targetWeight !== null && model.weight !== null && model.targetWeight > 0 ? model.weight / model.targetWeight * 100 : undefined} />
+    <div className="metric-grid three">
+      <MetricCard title="Pedidos distintos" value={number.format(model.orderCount)} detail="Itens somados por pedido" icon={ShoppingCart} tone="cyan" />
       <MetricCard title="Margem contribuição" value={percent(model.contributionPct)} detail={model.contributionPct === null ? "Sem coluna de margem importada" : "Soma da margem ÷ soma do faturamento"} icon={BarChart3} tone="amber" />
       <MetricCard title="Positivação" value={percent(model.positivityPct)} detail={model.activePortfolio === null ? `${number.format(model.positiveCustomers)} clientes com compra · carteira não importada` : `${number.format(model.positiveCustomers)} de ${number.format(model.activePortfolio)} clientes`} icon={Users} tone="blue" progress={model.positivityPct} />
     </div>
@@ -70,15 +69,12 @@ function ScreenSales({ model }: { model: DashboardModel }) {
       </div> : <EmptyData label="Importe pedidos para ver Varejo e Atacado." />}
     </Panel>
 
-    <div className="sales-bottom-grid">
+    <div className="sales-bottom-grid single-panel">
       <Panel title="Cotações e pedidos" kicker="CONVERSÃO">
         {model.quotes.hasQuotes ? <div className="conversion-content">
           <div className="conversion-hero"><strong>{percent(model.quotes.conversionPct)}</strong><span>conversão {model.quotes.basis}</span></div>
           <div className="conversion-stats"><div><span>Cotações únicas</span><strong>{number.format(model.quotes.count ?? 0)}</strong></div><div><span>Convertidas</span><strong className="text-good">{number.format(model.quotes.converted ?? 0)}</strong></div><div><span>Em aberto</span><strong>{number.format(model.quotes.openCount ?? 0)}</strong></div><div><span>Valor em aberto</span><strong>{kValue(model.quotes.openValue)}</strong></div></div>
         </div> : <EmptyData label="Importe uma planilha de cotações para calcular conversão." />}
-      </Panel>
-      <Panel title="Resumo de faturamento" kicker="POR CANAL">
-        {model.channelTotals.length ? <div className="channel-list">{model.channelTotals.slice(0, 5).map((item) => <div className="channel-list-row" key={item.channel}><span>{item.channel}</span><div className="mini-meter"><span style={{ width: `${Math.max(4, item.revenue / Math.max(1, model.revenue ?? 0) * 100)}%` }} /></div><strong>{compactMoney.format(item.revenue)}</strong></div>)}</div> : <EmptyData compact label="Sem vendas importadas." />}
       </Panel>
     </div>
   </div>;
