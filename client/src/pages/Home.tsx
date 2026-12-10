@@ -28,10 +28,11 @@ export default function Home() {
   const [selectedMonth, setSelectedMonth] = useState<string | undefined>();
   const [paused, setPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [frameVersions, setFrameVersions] = useState<number[]>([0, 0, 0, 0, 0]);
   const [clock, setClock] = useState(() => new Date());
   const idleTimeout = useRef<number | null>(null);
-  const lastPointerPosition = useRef<{ x: number; y: number } | null>(null);
+  const contentAreaRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef(screen);
   const lookerUrlsRef = useRef(settings.lookerUrls);
   screenRef.current = screen;
@@ -55,15 +56,21 @@ export default function Home() {
       setDatasets(savedDatasets);
       setSettings(savedSettings);
       setLoaded(true);
-    }).catch(() => setLoaded(true));
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setLoadError(error instanceof Error ? error.message : "Erro desconhecido ao ler os dados locais.");
+      setLoaded(true);
+    });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (model.latestDataMonth && (!selectedMonth || !model.monthly.some((item) => item.month === selectedMonth))) {
+    if (model.latestDataMonth && (!selectedMonth || !model.months.includes(selectedMonth))) {
       setSelectedMonth(model.latestDataMonth);
+    } else if (!selectedMonth && model.month) {
+      setSelectedMonth(model.month);
     }
-  }, [model.latestDataMonth, model.monthly, selectedMonth]);
+  }, [model.latestDataMonth, model.month, model.months, selectedMonth]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setClock(new Date()), 15_000);
@@ -77,24 +84,11 @@ export default function Home() {
   }, [paused, settings.rotationSeconds]);
 
   useEffect(() => {
-    const onPointerMove = (event: PointerEvent) => {
-      const previous = lastPointerPosition.current;
-      if (previous && Math.abs(event.clientX - previous.x) + Math.abs(event.clientY - previous.y) < 8) return;
-      lastPointerPosition.current = { x: event.clientX, y: event.clientY };
-      pauseForActivity();
-    };
-    const onVisibilityChange = () => pauseForActivity();
     window.addEventListener("pointerdown", pauseForActivity, { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("keydown", pauseForActivity);
-    window.addEventListener("blur", pauseForActivity);
-    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("pointerdown", pauseForActivity);
-      window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("keydown", pauseForActivity);
-      window.removeEventListener("blur", pauseForActivity);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (idleTimeout.current !== null) window.clearTimeout(idleTimeout.current);
     };
   }, [pauseForActivity]);
@@ -127,11 +121,43 @@ export default function Home() {
 
   const importedAt = model.importedAt ? new Date(model.importedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "Sem importação";
   const dateLabel = model.month ? new Date(`${model.month}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "Sem período";
-  const monthOptions = model.monthly.map((item) => item.month);
+  const monthOptions = model.months.length ? model.months : model.month ? [model.month] : [];
   const validFrameUrls = SCREENS.map((_, index) => {
     const url = settings.lookerUrls[String(index)]?.trim() ?? "";
     return /^https:\/\//i.test(url) ? url : "";
   });
+  const activeLookerFrame = Boolean(validFrameUrls[screen]);
+
+  useEffect(() => {
+    if (!loaded || paused || activeLookerFrame || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const content = contentAreaRef.current?.querySelector<HTMLElement>(".screen-content");
+    if (!content) return;
+
+    content.scrollTop = 0;
+    let interval: number | null = null;
+    let pauseTimeout: number | null = null;
+    const startScrolling = () => {
+      interval = window.setInterval(() => {
+        const maxScroll = content.scrollHeight - content.clientHeight;
+        if (maxScroll <= 1) return;
+        if (content.scrollTop >= maxScroll - 1) {
+          if (interval !== null) window.clearInterval(interval);
+          pauseTimeout = window.setTimeout(() => {
+            content.scrollTop = 0;
+            startScrolling();
+          }, 1500);
+          return;
+        }
+        content.scrollTop = Math.min(maxScroll, content.scrollTop + 1);
+      }, 40);
+    };
+    startScrolling();
+
+    return () => {
+      if (interval !== null) window.clearInterval(interval);
+      if (pauseTimeout !== null) window.clearTimeout(pauseTimeout);
+    };
+  }, [activeLookerFrame, loaded, paused, screen]);
 
   return <main className={`tv-shell ${paused ? "is-manual" : "is-running"}`}>
     <header className="tv-header">
@@ -148,7 +174,7 @@ export default function Home() {
       <div className="header-center">
         <div className="screen-number">TELA {SCREENS[screen].code}</div>
         <div className="screen-title">{SCREENS[screen].title}</div>
-        <div className="last-sync"><span className="sync-dot" />{model.importedAt ? `Importado ${importedAt}` : "Aguardando importação local"}</div>
+        <div className="last-sync"><span className={`sync-dot ${loadError ? "sync-error" : ""}`} />{loadError ? "Falha ao carregar dados locais" : model.importedAt ? `Importado ${importedAt}` : "Aguardando importação local"}</div>
       </div>
       <div className="header-actions">
         <div className="clock-block"><strong>{clock.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong><span>{clock.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}</span></div>
@@ -168,8 +194,9 @@ export default function Home() {
       <div className="ticker-context"><span className="ticker-context-dot" />{dateLabel}</div>
     </section>
 
-    <div className="tv-content-area">
+    <div className="tv-content-area" ref={contentAreaRef}>
       {!loaded ? <div className="loading-state"><span className="loading-orbit" />Preparando painel local…</div> : <>
+        {loadError && <div className="load-error-banner" role="alert">Não foi possível carregar os dados locais: {loadError}</div>}
         <div className="looker-frame-stack" aria-label="Relatórios Looker Studio pré-carregados">
           {validFrameUrls.map((url, index) => url ? <iframe key={`${index}-${frameVersions[index]}`} className={`looker-frame ${screen === index ? "active" : ""}`} src={url} title={SCREENS[index].title} allow="fullscreen" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" /> : null)}
         </div>

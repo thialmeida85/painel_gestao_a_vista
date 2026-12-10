@@ -1,4 +1,5 @@
 import type { DatasetKind, ImportedDataset, NormalizedRow } from "@/data/types";
+import { normalizeCustomerKey, normalizeKey } from "@/data/types";
 
 export interface MonthlyPoint {
   month: string;
@@ -20,6 +21,7 @@ export interface RankingRow {
   revenue: number;
   weight: number;
   targetRevenue: number | null;
+  targetWeight: number | null;
   marginPct: number | null;
 }
 
@@ -30,7 +32,11 @@ export interface InactiveClient {
   region: string;
   days: number | null;
   band: string;
-  potential: number | null;
+  creditLimit: number;
+  hasCredit: boolean;
+  hasPhone: boolean;
+  segment: string;
+  sellerType: string;
 }
 
 export interface DashboardModel {
@@ -40,47 +46,96 @@ export interface DashboardModel {
   hasSales: boolean;
   revenue: number | null;
   weight: number | null;
+  ticketAverage: number | null;
+  pricePerKg: number | null;
   targetRevenue: number | null;
   targetWeight: number | null;
   contributionPct: number | null;
   margin2Pct: number | null;
+  months: string[];
   positivityPct: number | null;
   positiveCustomers: number;
   activePortfolio: number | null;
   orderCount: number;
   channelTotals: Array<{ channel: string; revenue: number; weight: number; targetRevenue: number | null; targetWeight: number | null }>;
-  quotes: { count: number | null; converted: number | null; openCount: number | null; openValue: number | null; conversionPct: number | null; basis: string; hasQuotes: boolean };
-  visits: { count: number | null; target: number | null; byRegion: Array<{ region: string; count: number }> };
+  quotes: {
+    count: number | null;
+    converted: number | null;
+    openCount: number | null;
+    openValue: number | null;
+    conversionPct: number | null;
+    averageDays: number | null;
+    basis: string;
+    hasQuotes: boolean;
+  };
+  visits: { count: number | null; target: number | null; byRegion: Array<{ region: string; count: number; target: number | null }> };
   nps: { score: number | null; total: number; promoters: number; neutrals: number; detractors: number; byRegion: Array<{ region: string; score: number; total: number }> };
   rankings: RankingRow[];
   daily: Array<{ day: string; revenue: number; cumulative: number; target: number | null }>;
   monthly: MonthlyPoint[];
-  inactivity: Array<{ band: string; count: number; potential: number | null }>;
+  inactivity: Array<{ band: string; count: number; creditLimit: number; approvedCreditCount: number }>;
   inactiveClients: InactiveClient[];
-  reactivated: { count: number | null; recoveredRevenue: number | null; bySeller: Array<{ seller: string; count: number; revenue: number }> };
+  inactiveSummary: {
+    noPurchaseCount: number;
+    inactiveCount: number;
+    actionablePhonePct: number | null;
+    approvedCreditCount: number;
+    clientFinalCount: number;
+    topSegments: Array<{ segment: string; count: number }>;
+    bySellerType: Array<{ sellerType: string; count: number }>;
+  };
+  reactivated: {
+    count: number | null;
+    recoveredRevenue: number | null;
+    ticketAverage: number | null;
+    ratePct: number | null;
+    byBand: Array<{ band: string; count: number }>;
+    bySeller: Array<{ seller: string; count: number; revenue: number }>;
+  };
   missing: string[];
 }
 
-const SALES_KIND: DatasetKind = "sales";
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MONTH_NUMBERS: Record<string, number> = {
+  jan: 1, janeiro: 1, fev: 2, fevereiro: 2, mar: 3, marco: 3, abr: 4, abril: 4,
+  mai: 5, maio: 5, jun: 6, junho: 6, jul: 7, julho: 7, ago: 8, agosto: 8,
+  set: 9, setembro: 9, out: 10, outubro: 10, nov: 11, novembro: 11, dez: 12, dezembro: 12,
+};
 const INACTIVITY_BANDS = ["60–90 dias", "91–120 dias", "121–180 dias", "Acima de 180 dias"];
+const CHANNELS: Array<{ group: RankingGroup; channel: string }> = [
+  { group: "retail", channel: "Varejo" },
+  { group: "wholesale", channel: "Atacado" },
+  { group: "representatives", channel: "Representantes" },
+  { group: "other", channel: "Outros canais" },
+];
 
 function read(row: NormalizedRow | undefined, field: string) {
   const value = row?.[field];
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
+function normalizeText(value: unknown) {
+  return normalizeKey(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function customerKey(row: NormalizedRow) {
+  const id = normalizeCustomerKey(read(row, "customerId"));
+  return id ? `id:${id}` : `name:${normalizeText(read(row, "customer"))}`;
+}
+
 export function toNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string") return null;
   let normalized = value.trim().replace(/\s/g, "").replace(/[^\d,.-]/g, "");
-  if (!normalized) return null;
+  if (!normalized || normalized === "-" || normalized === "–") return null;
   const comma = normalized.lastIndexOf(",");
   const dot = normalized.lastIndexOf(".");
   if (comma >= 0 && dot >= 0) {
     normalized = comma > dot ? normalized.replace(/\./g, "").replace(",", ".") : normalized.replace(/,/g, "");
   } else if (comma >= 0) {
     normalized = normalized.replace(",", ".");
+  } else if (/^-?\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, "");
   }
   const number = Number(normalized);
   return Number.isFinite(number) ? number : null;
@@ -89,8 +144,19 @@ export function toNumber(value: unknown): number | null {
 export function parseDate(value: unknown): Date | null {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
   if (typeof value === "number" && Number.isFinite(value)) {
-    const excelEpoch = new Date(Date.UTC(1899, 11, 30));
-    const date = new Date(excelEpoch.getTime() + value * 86_400_000);
+    const wholeDays = Math.floor(value);
+    const fraction = value - wholeDays;
+    const utcDate = new Date(Date.UTC(1899, 11, 30) + wholeDays * 86_400_000);
+    const time = Math.round(fraction * 86_400_000);
+    const date = new Date(
+      utcDate.getUTCFullYear(),
+      utcDate.getUTCMonth(),
+      utcDate.getUTCDate(),
+      Math.floor(time / 3_600_000),
+      Math.floor(time / 60_000) % 60,
+      Math.floor(time / 1000) % 60,
+      time % 1000,
+    );
     return Number.isFinite(date.getTime()) ? date : null;
   }
   if (typeof value !== "string" || !value.trim()) return null;
@@ -122,6 +188,14 @@ function monthFromValue(value: unknown) {
   const text = String(value ?? "").trim();
   const iso = text.match(/^(\d{4})[-/](\d{1,2})/);
   if (iso) return `${iso[1]}-${String(Number(iso[2])).padStart(2, "0")}`;
+  const compact = text.match(/^(20\d{2})(0[1-9]|1[0-2])$/);
+  if (compact) return `${compact[1]}-${compact[2]}`;
+  const plain = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const named = plain.match(/\b(janeiro|jan|fevereiro|fev|marco|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez)[\s/-]*(\d{2,4})\b/);
+  if (named) {
+    const year = Number(named[2].length === 2 ? `20${named[2]}` : named[2]);
+    return `${year}-${String(MONTH_NUMBERS[named[1]]).padStart(2, "0")}`;
+  }
   const parsed = parseDate(value);
   return parsed ? monthKey(parsed) : null;
 }
@@ -142,12 +216,23 @@ function formatMonth(key: string) {
   return `${MONTHS[date.getMonth()]} ${String(date.getFullYear()).slice(-2)}`;
 }
 
-function normalizeText(value: unknown) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+export type RankingGroup = "retail" | "wholesale" | "representatives" | "other";
+
+export function classifyRankingGroup(seller: string, _channel = ""): RankingGroup {
+  const prefix = normalizeText(seller.split(/[\s–—-]+/, 1)[0]);
+  if (["vare", "vcorp", "varext", "varc"].includes(prefix)) return "retail";
+  if (prefix === "atf") return "wholesale";
+  if (prefix === "atr") return "representatives";
+  return "other";
+}
+
+function groupFromChannel(value: string): RankingGroup | null {
+  const key = normalizeText(value);
+  if (key === "varejo") return "retail";
+  if (key === "atacado") return "wholesale";
+  if (key.includes("represent")) return "representatives";
+  if (key.includes("outro")) return "other";
+  return null;
 }
 
 function datasetRows(datasets: Partial<Record<DatasetKind, ImportedDataset>>, kind: DatasetKind) {
@@ -155,8 +240,8 @@ function datasetRows(datasets: Partial<Record<DatasetKind, ImportedDataset>>, ki
 }
 
 function sumField(rows: NormalizedRow[], field: string) {
-  if (!rows.some((row) => row[field] !== null && row[field] !== undefined && row[field] !== "")) return null;
-  return rows.reduce((sum, row) => sum + (toNumber(row[field]) ?? 0), 0);
+  const values = rows.map((row) => toNumber(row[field])).filter((value): value is number => value !== null);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 
 function numberValue(row: NormalizedRow, field: string) {
@@ -164,18 +249,20 @@ function numberValue(row: NormalizedRow, field: string) {
 }
 
 function daysFromInactiveRow(row: NormalizedRow) {
+  const rawLabel = read(row, "inactiveBand");
+  const label = normalizeText(rawLabel);
+  if (label.includes("semvenda")) return null;
   const numeric = numberValue(row, "inactiveDays");
   if (numeric !== null) return Math.max(0, numeric);
-  const label = normalizeText(read(row, "inactiveBand"));
-  if (label.includes("60a90")) return 75;
-  if (label.includes("91a120")) return 105;
-  if (label.includes("121a180")) return 150;
-  if (label.includes("acima180") || label.includes("mais180") || label.includes("180diasacima")) return 181;
+  if (label.includes("6090")) return 75;
+  if (label.includes("91120")) return 105;
+  if (label.includes("121180")) return 150;
+  if (label.includes("acimade180") || label.includes("acima180") || label.includes("mais180") || label.includes("180diasacima") || rawLabel.includes("+180")) return 181;
   return null;
 }
 
-function classifyInactivity(days: number | null, label = "") {
-  if (days === null) return normalizeText(label).includes("semvenda") ? "Sem venda" : "Sem faixa";
+function classifyInactivity(days: number | null) {
+  if (days === null) return "Sem venda";
   if (days < 60) return "Até 59 dias";
   if (days <= 90) return INACTIVITY_BANDS[0];
   if (days <= 120) return INACTIVITY_BANDS[1];
@@ -183,260 +270,583 @@ function classifyInactivity(days: number | null, label = "") {
   return INACTIVITY_BANDS[3];
 }
 
-function successfulStatus(status: string) {
-  const value = normalizeText(status);
-  return value.includes("faturad") || value === "pedido" || value.includes("atendida");
+function isTotal(value: unknown) {
+  const key = normalizeText(value);
+  return key.includes("total") || key === "geral";
 }
 
-function openStatus(status: string) {
+function isCancelledOrReturned(status: string) {
   const value = normalizeText(status);
-  return value.includes("aberto") || value.includes("pendente") || value.includes("andamento");
+  return value.includes("cancel") || value.includes("devol") || value.includes("estorn") || value.includes("retorn");
+}
+
+function billedSales(rows: NormalizedRow[]) {
+  const seen = new Set<string>();
+  const result: NormalizedRow[] = [];
+  rows.forEach((row, index) => {
+    const invoice = read(row, "invoiceId");
+    const revenue = numberValue(row, "revenue");
+    if (!invoice || revenue === null || revenue <= 0 || isCancelledOrReturned(read(row, "status"))) return;
+    const order = read(row, "orderId");
+    const item = read(row, "itemId");
+    if (order && item) {
+      const key = [order, invoice, item].map((value) => normalizeKey(value)).join("|");
+      if (seen.has(key)) return;
+      seen.add(key);
+    } else {
+      const fallbackKey = `row:${index}`;
+      if (seen.has(fallbackKey)) return;
+      seen.add(fallbackKey);
+    }
+    result.push(row);
+  });
+  return result;
 }
 
 function buildTargets(rows: NormalizedRow[], month: string) {
   const scoped = rows.filter((row) => monthFromValue(row.month) === month);
-  const revenueTarget = sumField(scoped, "revenueTarget");
-  const weightTarget = sumField(scoped, "weightTarget");
-  const visitTarget = sumField(scoped, "visitTarget");
-  const activePortfolio = sumField(scoped, "activePortfolio");
-  const positivityTarget = sumField(scoped, "positivityTarget");
-  return { scoped, revenueTarget, weightTarget, visitTarget, activePortfolio, positivityTarget };
+  return {
+    scoped,
+    revenueTarget: sumField(scoped, "revenueTarget"),
+    weightTarget: sumField(scoped, "weightTarget"),
+    visitTarget: sumField(scoped, "visitTarget"),
+    activePortfolio: sumField(scoped, "activePortfolio"),
+    positivityTarget: sumField(scoped, "positivityTarget"),
+  };
+}
+
+function buildSellerTargetMap(rows: NormalizedRow[], month: string) {
+  const result = new Map<string, { seller: string; channel: string; region: string; weightTarget: number }>();
+  for (const row of rows) {
+    if (monthFromValue(row.month) !== month) continue;
+    const seller = read(row, "seller");
+    const key = normalizeKey(seller);
+    if (!key || isTotal(seller)) continue;
+    const weightTarget = numberValue(row, "weightTarget") ?? 0;
+    result.set(key, {
+      seller,
+      channel: read(row, "channel"),
+      region: read(row, "region"),
+      weightTarget,
+    });
+  }
+  return result;
+}
+
+function validPhone(value: string) {
+  return value.replace(/\D/g, "").length >= 10;
+}
+
+function buildInactiveClients(rows: NormalizedRow[]) {
+  const unique = new Map<string, InactiveClient>();
+  rows.forEach((row, index) => {
+    const days = daysFromInactiveRow(row);
+    const rawId = normalizeCustomerKey(read(row, "customerId"));
+    const name = read(row, "customer") || read(row, "customerId") || "Cliente sem nome";
+    const key = rawId ? `id:${rawId}` : `name:${normalizeText(name) || `row:${index}`}`;
+    const limit = numberValue(row, "creditLimit") ?? 0;
+    const candidate: InactiveClient = {
+      id: rawId || normalizeText(name) || `cliente-${index}`,
+      name,
+      seller: read(row, "seller") || "Sem vendedor",
+      region: read(row, "region") || "Não Informada",
+      days,
+      band: classifyInactivity(days),
+      creditLimit: limit,
+      hasCredit: limit > 0,
+      hasPhone: validPhone(read(row, "cellPhone")),
+      segment: read(row, "segment") || "Não Informado",
+      sellerType: read(row, "channel") || "OUTRO",
+    };
+    const current = unique.get(key);
+    if (!current || (candidate.days !== null && (current.days === null || candidate.days < current.days))) unique.set(key, candidate);
+  });
+  return unique;
+}
+
+function normalizedInactiveDimension(clients: Map<string, InactiveClient>) {
+  const byCustomer = new Map<string, InactiveClient>();
+  for (const [key, client] of clients) {
+    if (key.startsWith("id:")) byCustomer.set(key, client);
+  }
+  return byCustomer;
+}
+
+function marginRowsForMonth(rows: NormalizedRow[], month: string) {
+  return rows.filter((row) => monthFromValue(row.month) === month && !isTotal(row.seller));
+}
+
+function weightedPercent(rows: NormalizedRow[], field: "contributionPct" | "margin2Pct") {
+  const values = rows
+    .map((row) => ({ revenue: numberValue(row, "netRevenue"), pct: numberValue(row, field) }))
+    .filter((entry): entry is { revenue: number; pct: number } => entry.revenue !== null && entry.pct !== null);
+  const denominator = values.reduce((sum, entry) => sum + entry.revenue, 0);
+  return denominator ? values.reduce((sum, entry) => sum + entry.revenue * entry.pct, 0) / denominator : null;
+}
+
+function marginBySeller(rows: NormalizedRow[]) {
+  const grouped = new Map<string, NormalizedRow[]>();
+  for (const row of rows) {
+    const key = normalizeKey(read(row, "seller"));
+    if (!key) continue;
+    const sellerRows = grouped.get(key) ?? [];
+    sellerRows.push(row);
+    grouped.set(key, sellerRows);
+  }
+  return new Map([...grouped].map(([key, sellerRows]) => [
+    key,
+    { contributionPct: weightedPercent(sellerRows, "contributionPct"), margin2Pct: weightedPercent(sellerRows, "margin2Pct") },
+  ]));
 }
 
 function aggregateSalesByMonth(rows: NormalizedRow[]) {
-  const aggregate = new Map<string, { revenue: number; weight: number; contribution: number; margin2: number; hasContribution: boolean; hasMargin2: boolean }>();
+  const aggregate = new Map<string, { revenue: number; weight: number }>();
   for (const row of rows) {
     const date = parseDate(row.date);
     if (!date) continue;
     const key = monthKey(date);
-    const current = aggregate.get(key) ?? { revenue: 0, weight: 0, contribution: 0, margin2: 0, hasContribution: false, hasMargin2: false };
+    const current = aggregate.get(key) ?? { revenue: 0, weight: 0 };
     current.revenue += numberValue(row, "revenue") ?? 0;
     current.weight += numberValue(row, "weight") ?? 0;
-    const contribution = numberValue(row, "contributionRs");
-    const margin2 = numberValue(row, "margin2Rs");
-    if (contribution !== null) { current.contribution += contribution; current.hasContribution = true; }
-    if (margin2 !== null) { current.margin2 += margin2; current.hasMargin2 = true; }
     aggregate.set(key, current);
   }
   return aggregate;
+}
+
+function aggregateMarginByMonth(rows: NormalizedRow[]) {
+  const grouped = new Map<string, NormalizedRow[]>();
+  for (const row of rows) {
+    const key = monthFromValue(row.month);
+    if (!key) continue;
+    const monthRows = grouped.get(key) ?? [];
+    monthRows.push(row);
+    grouped.set(key, monthRows);
+  }
+  return new Map([...grouped].map(([key, monthRows]) => [
+    key,
+    { contributionPct: weightedPercent(monthRows, "contributionPct"), margin2Pct: weightedPercent(monthRows, "margin2Pct") },
+  ]));
+}
+
+function isSuccessfulQuote(status: string) {
+  const value = normalizeText(status);
+  return value.includes("faturad") || value === "pedido";
+}
+
+function isOpenQuote(status: string) {
+  const value = normalizeText(status);
+  return value.includes("aberto") || value.includes("pendente") || value.includes("andamento");
+}
+
+function quoteStatusPriority(status: string) {
+  const value = normalizeText(status);
+  if (value.includes("faturad")) return 5;
+  if (value === "pedido") return 4;
+  if (isOpenQuote(status)) return 3;
+  if (value.includes("perdid")) return 2;
+  if (value.includes("cancel")) return 1;
+  return 0;
+}
+
+function weekStart(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));
+}
+
+function buildQuotes(rows: NormalizedRow[], month: string, imported: boolean): DashboardModel["quotes"] {
+  if (!imported) {
+    return { count: null, converted: null, openCount: null, openValue: null, conversionPct: null, averageDays: null, basis: "por cliente/semana", hasQuotes: false };
+  }
+  const scoped = rows.filter((row) => {
+    const date = parseDate(row.date);
+    return date !== null && monthKey(date) === month;
+  });
+  const groups = new Map<string, {
+    id: string;
+    customer: string;
+    date: Date | null;
+    orderDate: Date | null;
+    value: number;
+    status: string;
+    statusPriority: number;
+    converted: boolean;
+    negotiationId: string;
+  }>();
+
+  scoped.forEach((row, index) => {
+    const date = parseDate(row.date);
+    const customer = normalizeCustomerKey(read(row, "customerId")) || normalizeText(read(row, "customer"));
+    const time = read(row, "quoteTime");
+    const fallbackId = customer && date && time ? `fallback:${customer}|${dateKey(date)}|${time}` : `row:${index}`;
+    const id = read(row, "quoteId") || fallbackId;
+    const current = groups.get(id) ?? {
+      id,
+      customer,
+      date,
+      orderDate: parseDate(row.orderDate),
+      value: 0,
+      status: "",
+      statusPriority: -1,
+      converted: false,
+      negotiationId: "",
+    };
+    current.value += numberValue(row, "value") ?? 0;
+    const status = read(row, "status");
+    const priority = quoteStatusPriority(status);
+    if (priority > current.statusPriority) {
+      current.statusPriority = priority;
+      current.status = status;
+    }
+    current.converted = current.converted || isSuccessfulQuote(status) || Boolean(read(row, "orderRef"));
+    current.negotiationId = current.negotiationId || read(row, "negotiationId");
+    const orderDate = parseDate(row.orderDate);
+    if (orderDate && (!current.orderDate || orderDate < current.orderDate)) current.orderDate = orderDate;
+    if (date && (!current.date || date < current.date)) current.date = date;
+    if (!current.customer && customer) current.customer = customer;
+    groups.set(id, current);
+  });
+
+  const quotes = [...groups.values()];
+  const negotiations = new Map<string, boolean>();
+  for (const quote of quotes) {
+    const week = quote.date ? weekStart(quote.date) : null;
+    const fallback = quote.customer && week
+      ? `client:${quote.customer}|week:${monthKey(week)}-${String(week.getDate()).padStart(2, "0")}`
+      : quote.id;
+    const key = quote.negotiationId ? `explicit:${normalizeKey(quote.negotiationId)}` : fallback;
+    negotiations.set(key, (negotiations.get(key) ?? false) || quote.converted);
+  }
+  const converted = quotes.filter((quote) => quote.converted).length;
+  const openQuotes = quotes.filter((quote) => !quote.converted && isOpenQuote(quote.status));
+  const elapsedDays = quotes
+    .filter((quote) => quote.converted && quote.date && quote.orderDate)
+    .map((quote) => Math.floor((quote.orderDate!.getTime() - quote.date!.getTime()) / 86_400_000))
+    .filter((days) => days >= 0);
+  const convertedNegotiations = [...negotiations.values()].filter(Boolean).length;
+  const explicitNegotiationCount = quotes.filter((quote) => quote.negotiationId).length;
+  return {
+    count: quotes.length,
+    converted,
+    openCount: openQuotes.length,
+    openValue: openQuotes.reduce((sum, quote) => sum + quote.value, 0),
+    conversionPct: negotiations.size ? convertedNegotiations / negotiations.size * 100 : null,
+    averageDays: elapsedDays.length ? elapsedDays.reduce((sum, days) => sum + days, 0) / elapsedDays.length : null,
+    basis: explicitNegotiationCount ? "por negociação" : "por cliente/semana",
+    hasQuotes: true,
+  };
+}
+
+function isNpsRow(row: NormalizedRow) {
+  const score = numberValue(row, "npsScore");
+  const type = normalizeText(read(row, "eventType"));
+  return score !== null && score >= 0 && score <= 10 && (type.includes("nps") || Boolean(read(row, "evaluationId")) || !type);
+}
+
+function validEventRows(rows: NormalizedRow[], month: string) {
+  return rows.filter((row) => {
+    const date = parseDate(row.date);
+    return date !== null && monthKey(date) === month;
+  });
+}
+
+function marginTotals(rows: NormalizedRow[], month: string) {
+  const scoped = marginRowsForMonth(rows, month);
+  return {
+    rows: scoped,
+    contributionPct: weightedPercent(scoped, "contributionPct"),
+    margin2Pct: weightedPercent(scoped, "margin2Pct"),
+  };
 }
 
 export function calculateDashboard(
   datasets: Partial<Record<DatasetKind, ImportedDataset>>,
   requestedMonth?: string,
 ): DashboardModel {
+  const inactiveClientMap = buildInactiveClients(datasetRows(datasets, "inactive"));
+  const inactiveByCustomer = normalizedInactiveDimension(inactiveClientMap);
+  const salesRowsUnscoped = billedSales(datasetRows(datasets, "sales"));
   const salesDataset = datasets.sales;
-  const salesRows = datasetRows(datasets, SALES_KIND);
-  const monthKeys = [...new Set(salesRows.map((row) => {
+  const monthKeys = [...new Set(salesRowsUnscoped.map((row) => {
     const date = parseDate(row.date);
     return date ? monthKey(date) : null;
   }).filter((value): value is string => Boolean(value)))].sort();
   const latestDataMonth = monthKeys.at(-1) ?? null;
   const month = requestedMonth && monthKeys.includes(requestedMonth)
     ? requestedMonth
-    : latestDataMonth ?? monthKey(new Date());
-  const currentSales = salesRows.filter((row) => {
+    : latestDataMonth ?? monthFromValue(datasetRows(datasets, "sellerTargets")[0]?.month) ?? monthKey(new Date());
+
+  const sellerTargetMap = buildSellerTargetMap(datasetRows(datasets, "sellerTargets"), month);
+  const officialRegionBySeller = new Map<string, string>();
+  for (const target of sellerTargetMap.values()) {
+    if (target.region) officialRegionBySeller.set(normalizeKey(target.seller), target.region);
+  }
+  const resolveRegion = (seller: string, id: string, supplied: string) => {
+    if (supplied) return supplied;
+    const official = officialRegionBySeller.get(normalizeKey(seller));
+    if (official) return official;
+    const customerId = normalizeCustomerKey(id);
+    const inactive = customerId ? inactiveByCustomer.get(`id:${customerId}`) : undefined;
+    return inactive?.region || "Não Informada";
+  };
+  const salesRows: NormalizedRow[] = salesRowsUnscoped.map((row) => ({
+    ...row,
+    region: resolveRegion(read(row, "seller"), read(row, "customerId"), read(row, "region")),
+  }));
+  const currentSales: NormalizedRow[] = salesRows.filter((row) => {
     const date = parseDate(row.date);
     return date !== null && monthKey(date) === month;
-  });
+  }).map((row) => ({
+    ...row,
+    region: resolveRegion(read(row, "seller"), read(row, "customerId"), read(row, "region")),
+  }));
+
   const targetRows = datasetRows(datasets, "targets");
   const targets = buildTargets(targetRows, month);
+  const hasOfficialWeightTargets = Boolean(datasets.sellerTargets);
+  const marginDatasetRows = datasetRows(datasets, "margin");
+  const margin = marginTotals(marginDatasetRows, month);
   const revenue = sumField(currentSales, "revenue");
   const weight = sumField(currentSales, "weight");
-  const contribution = sumField(currentSales, "contributionRs");
-  const margin2 = sumField(currentSales, "margin2Rs");
-  const contributionPct = contribution !== null && revenue !== null && revenue !== 0 ? contribution / revenue * 100 : null;
-  const margin2Pct = margin2 !== null && revenue !== null && revenue !== 0 ? margin2 / revenue * 100 : null;
-  const positiveCustomers = new Set(currentSales.filter((row) => normalizeText(read(row, "status")).includes("faturad") || Boolean(read(row, "invoiceId"))).map((row) => read(row, "customerId") || normalizeText(read(row, "customer"))).filter(Boolean)).size;
-  const positivityPct = targets.activePortfolio && targets.activePortfolio > 0 ? positiveCustomers / targets.activePortfolio * 100 : null;
-  const orderCount = new Set(currentSales.map((row) => {
-    const orderId = read(row, "orderId");
-    const invoiceId = read(row, "invoiceId");
-    return orderId ? `pedido:${orderId}` : invoiceId ? `nf:${invoiceId}` : "";
-  }).filter(Boolean)).size;
+  const targetRevenue = targets.revenueTarget;
+  const orderCount = new Set(currentSales.map((row) => read(row, "orderId")).filter(Boolean).map(normalizeKey)).size;
+  const ticketAverage = orderCount > 0 && revenue !== null ? revenue / orderCount : null;
+  const pricePerKg = revenue !== null && weight !== null && weight > 0 ? revenue / weight : null;
+  const positiveCustomerKeys = new Set(currentSales
+    .filter((row) => Boolean(read(row, "invoiceId")))
+    .map(customerKey)
+    .filter((key) => key !== "name:"));
+  const positiveCustomers = positiveCustomerKeys.size;
+  const positivityPct = targets.activePortfolio && targets.activePortfolio > 0
+    ? positiveCustomers / targets.activePortfolio * 100
+    : null;
 
-  const channelMap = new Map<string, { revenue: number; weight: number }>();
-  const sellerMap = new Map<string, RankingRow & { contribution: number; hasContribution: boolean }>();
+  const sellerMap = new Map<string, RankingRow & { regions: Set<string> }>();
+  const channelMap = new Map<RankingGroup, { revenue: number; weight: number }>();
+  for (const group of CHANNELS) channelMap.set(group.group, { revenue: 0, weight: 0 });
   for (const row of currentSales) {
-    const channel = read(row, "channel") || "Não classificado";
-    const channelKey = normalizeText(channel);
-    const channelTotal = channelMap.get(channelKey) ?? { revenue: 0, weight: 0 };
+    const seller = read(row, "seller") || "Sem vendedor";
+    const group = classifyRankingGroup(seller);
+    const channel = CHANNELS.find((item) => item.group === group)!.channel;
+    const channelTotal = channelMap.get(group)!;
     channelTotal.revenue += numberValue(row, "revenue") ?? 0;
     channelTotal.weight += numberValue(row, "weight") ?? 0;
-    channelMap.set(channelKey, channelTotal);
 
-    const seller = read(row, "seller") || "Sem vendedor";
-    const region = read(row, "region") || "Sem região";
-    const sellerKey = `${normalizeText(seller)}|${normalizeText(region)}|${channelKey}`;
-    const rank = sellerMap.get(sellerKey) ?? { seller, region, channel, revenue: 0, weight: 0, targetRevenue: null, marginPct: null, contribution: 0, hasContribution: false };
-    rank.revenue += numberValue(row, "revenue") ?? 0;
-    rank.weight += numberValue(row, "weight") ?? 0;
-    const contribution = numberValue(row, "contributionRs");
-    if (contribution !== null) { rank.contribution += contribution; rank.hasContribution = true; }
-    sellerMap.set(sellerKey, rank);
+    const sellerKey = normalizeKey(seller) || "SEM VENDEDOR";
+    const officialTarget = sellerTargetMap.get(sellerKey);
+    const ranking = sellerMap.get(sellerKey) ?? {
+      seller,
+      region: officialTarget?.region || "Não Informada",
+      channel,
+      revenue: 0,
+      weight: 0,
+      targetRevenue: null,
+      targetWeight: officialTarget?.weightTarget ?? null,
+      marginPct: null,
+      regions: new Set<string>(),
+    };
+    ranking.revenue += numberValue(row, "revenue") ?? 0;
+    ranking.weight += numberValue(row, "weight") ?? 0;
+    if (read(row, "region") && read(row, "region") !== "Não Informada") ranking.regions.add(read(row, "region"));
+    sellerMap.set(sellerKey, ranking);
   }
 
-  const channelTotals = [...channelMap.entries()].map(([channelKey, totals]) => {
-    const label = currentSales.find((row) => normalizeText(read(row, "channel")) === channelKey);
-    const channel = label ? read(label, "channel") : "Não classificado";
-    const targetRowsForChannel = targets.scoped.filter((row) => !read(row, "channel") || normalizeText(read(row, "channel")) === channelKey);
+  const scopedTargets = targets.scoped;
+  const targetRevenueByGroup = new Map<RankingGroup, number>();
+  for (const row of scopedTargets) {
+    const seller = read(row, "seller");
+    const channel = read(row, "channel");
+    const group = seller ? classifyRankingGroup(seller) : groupFromChannel(channel);
+    const amount = numberValue(row, "revenueTarget");
+    if (!group || amount === null) continue;
+    targetRevenueByGroup.set(group, (targetRevenueByGroup.get(group) ?? 0) + amount);
+    if (seller) {
+      const ranking = sellerMap.get(normalizeKey(seller));
+      if (ranking) ranking.targetRevenue = (ranking.targetRevenue ?? 0) + amount;
+    }
+  }
+
+  const officialGlobalRows = datasetRows(datasets, "sellerTargets").filter((row) =>
+    monthFromValue(row.month) === month && numberValue(row, "globalWeightTarget") !== null,
+  );
+  const globalTargetByChannel = new Map<string, number>();
+  for (const row of officialGlobalRows) {
+    const key = normalizeText(read(row, "channel"));
+    globalTargetByChannel.set(key, numberValue(row, "globalWeightTarget") ?? 0);
+  }
+  const officialWeightTargetTotal = hasOfficialWeightTargets
+    ? (sumField(officialGlobalRows, "globalWeightTarget") ?? sumField([...sellerTargetMap.values()].map((item) => ({ weightTarget: item.weightTarget })), "weightTarget"))
+    : sumField(scopedTargets, "weightTarget");
+  const targetForGroup = (group: RankingGroup) => {
+    if (group === "retail" && globalTargetByChannel.has("varejo")) return globalTargetByChannel.get("varejo")!;
+    if (group === "wholesale" && globalTargetByChannel.has("atacado")) return globalTargetByChannel.get("atacado")!;
+    if (group === "representatives" && globalTargetByChannel.has("atacado")) return null;
+    if (hasOfficialWeightTargets) {
+      const sellerSum = [...sellerTargetMap.values()]
+        .filter((target) => classifyRankingGroup(target.seller) === group)
+        .reduce((sum, target) => sum + target.weightTarget, 0);
+      return sellerSum || null;
+    }
+    return sumField(scopedTargets.filter((row) =>
+      (read(row, "seller") ? classifyRankingGroup(read(row, "seller")) : groupFromChannel(read(row, "channel"))) === group,
+    ), "weightTarget");
+  };
+  const channelTotals = CHANNELS.map(({ group, channel }) => {
+    const totals = channelMap.get(group)!;
     return {
       channel,
       revenue: totals.revenue,
       weight: totals.weight,
-      targetRevenue: sumField(targetRowsForChannel, "revenueTarget"),
-      targetWeight: sumField(targetRowsForChannel, "weightTarget"),
+      targetRevenue: targetRevenueByGroup.get(group) ?? null,
+      targetWeight: targetForGroup(group),
+    };
+  });
+
+  const currentMarginBySeller = marginBySeller(margin.rows);
+  const rankings: RankingRow[] = [...sellerMap.entries()].map(([key, row]) => {
+    const marginForSeller = currentMarginBySeller.get(key);
+    const target = sellerTargetMap.get(key);
+    const regions = row.regions;
+    return {
+      seller: row.seller,
+      region: target?.region || (regions.size === 1 ? [...regions][0] : "Não Informada"),
+      channel: row.channel,
+      revenue: row.revenue,
+      weight: row.weight,
+      targetRevenue: row.targetRevenue,
+      targetWeight: target?.weightTarget ?? row.targetWeight,
+      marginPct: marginForSeller?.contributionPct ?? null,
     };
   }).sort((a, b) => b.revenue - a.revenue);
 
-  const rankings = [...sellerMap.values()].map((row) => ({
-    ...row,
-    targetRevenue: (() => {
-      const scoped = targets.scoped.filter((target) => {
-        const seller = read(target, "seller"); const region = read(target, "region"); const channel = read(target, "channel");
-        return (!seller || normalizeText(seller) === normalizeText(row.seller)) && (!region || normalizeText(region) === normalizeText(row.region)) && (!channel || normalizeText(channel) === normalizeText(row.channel)) && Boolean(seller || region || channel);
-      });
-      return sumField(scoped, "revenueTarget");
-    })(),
-    marginPct: row.hasContribution && row.revenue ? row.contribution / row.revenue * 100 : null,
-  })).sort((a, b) => b.revenue - a.revenue);
+  const quotes = buildQuotes(datasetRows(datasets, "quotes"), month, Boolean(datasets.quotes));
 
-  const quoteRows = datasetRows(datasets, "quotes").filter((row) => {
-    const date = parseDate(row.date);
-    return date !== null && monthKey(date) === month;
+  const inactiveClients = [...inactiveClientMap.values()];
+  const inactivity = INACTIVITY_BANDS.map((band) => {
+    const clients = inactiveClients.filter((client) => client.band === band);
+    return {
+      band,
+      count: clients.length,
+      creditLimit: clients.reduce((sum, client) => sum + client.creditLimit, 0),
+      approvedCreditCount: clients.filter((client) => client.hasCredit).length,
+    };
   });
-  const quoteGroups = new Map<string, { quoteId: string; negotiationId: string; customerKey: string; quoteDate: string; openValue: number; converted: boolean }>();
-  for (const [index, row] of quoteRows.entries()) {
-    const date = parseDate(row.date);
-    const customerKey = read(row, "customerId") || normalizeText(read(row, "customer"));
-    const quoteDateKey = date ? dateKey(date) : "";
-    const fallbackQuoteId = customerKey && quoteDateKey
-      ? `sem-id:${customerKey}|${quoteDateKey}|${read(row, "quoteTime")}`
-      : `linha-${index}`;
-    const quoteId = read(row, "quoteId") || fallbackQuoteId;
-    let group = quoteGroups.get(quoteId);
-    if (!group) {
-      group = { quoteId, negotiationId: read(row, "negotiationId"), customerKey, quoteDate: String(row.date ?? ""), openValue: 0, converted: false };
-      quoteGroups.set(quoteId, group);
+  const inactiveEligible = inactiveClients.filter((client) => INACTIVITY_BANDS.includes(client.band));
+  const segmentAliases: Array<[string, string[]]> = [
+    ["Indústrias", ["industria", "industrial"]],
+    ["Serralheiros", ["serralheiro", "serralheria"]],
+    ["Construtoras", ["construtora", "construcao civil"]],
+    ["Revendedores", ["revendedor", "revenda"]],
+    ["Loja Mat. Const.", ["loja mat", "material de construcao", "mat construcao"]],
+    ["Calheiros", ["calheiro", "calhas"]],
+  ];
+  const segmentCounts = new Map<string, number>();
+  let clientFinalCount = 0;
+  for (const client of inactiveEligible) {
+    const segment = normalizeText(client.segment);
+    if (segment.includes("clientefinal")) {
+      clientFinalCount += 1;
+      continue;
     }
-    const status = read(row, "status");
-    const lineValue = numberValue(row, "value") ?? 0;
-    if (openStatus(status)) group.openValue += lineValue;
-    if (successfulStatus(status) || Boolean(read(row, "orderRef"))) group.converted = true;
+    const canonical = segmentAliases.find(([, aliases]) => aliases.some((alias) => segment.includes(normalizeText(alias))) )?.[0];
+    if (!canonical) continue;
+    segmentCounts.set(canonical, (segmentCounts.get(canonical) ?? 0) + 1);
   }
-  const quotes = [...quoteGroups.values()];
-  const hasNegotiationKey = quotes.some((quote) => Boolean(quote.negotiationId));
-  const negotiations = new Map<string, { converted: boolean; openValue: number }>();
-  for (const quote of quotes) {
-    const quoteDate = parseDate(quote.quoteDate);
-    const weekStart = quoteDate ? new Date(quoteDate.getFullYear(), quoteDate.getMonth(), quoteDate.getDate() - ((quoteDate.getDay() + 6) % 7)) : null;
-    const fallbackKey = quote.customerKey && weekStart ? `cliente-${quote.customerKey}|semana-${monthKey(weekStart)}-${weekStart.getDate()}` : quote.quoteId;
-    const key = hasNegotiationKey && quote.negotiationId ? quote.negotiationId : fallbackKey;
-    const existing = negotiations.get(key) ?? { converted: false, openValue: 0 };
-    existing.converted = existing.converted || quote.converted;
-    existing.openValue += quote.openValue;
-    negotiations.set(key, existing);
+  const sellerTypeCounts = new Map<string, number>();
+  for (const client of inactiveEligible) {
+    const normalizedType = normalizeText(client.sellerType);
+    const canonical = ["especialista", "atacado", "construcaocivil", "outro"].find((type) => normalizedType.includes(type)) ?? "outro";
+    const label = canonical === "construcaocivil" ? "CONSTRUÇÃO CIVIL" : canonical.toUpperCase();
+    sellerTypeCounts.set(label, (sellerTypeCounts.get(label) ?? 0) + 1);
   }
-  const eligibleNegotiations = [...negotiations.values()].filter((quote) => quote.converted || quote.openValue > 0);
-  const convertedCount = eligibleNegotiations.filter((quote) => quote.converted).length;
-  const quoteOpenGroups = [...negotiations.values()].filter((quote) => !quote.converted && quote.openValue > 0);
-  const quotesSummary = {
-    count: datasets.quotes ? quotes.length : null,
-    converted: datasets.quotes ? convertedCount : null,
-    openCount: datasets.quotes ? quoteOpenGroups.length : null,
-    openValue: datasets.quotes ? quoteOpenGroups.reduce((sum, quote) => sum + quote.openValue, 0) : null,
-    conversionPct: eligibleNegotiations.length ? convertedCount / eligibleNegotiations.length * 100 : null,
-    basis: hasNegotiationKey ? "por negociação" : "por cliente/semana (ou cotação)",
-    hasQuotes: Boolean(datasets.quotes),
+  const inactiveSummary = {
+    noPurchaseCount: inactiveClients.filter((client) => client.band === "Sem venda").length,
+    inactiveCount: inactiveEligible.length,
+    actionablePhonePct: inactiveEligible.length
+      ? inactiveEligible.filter((client) => client.hasPhone).length / inactiveEligible.length * 100
+      : null,
+    approvedCreditCount: inactiveEligible.filter((client) => client.hasCredit).length,
+    clientFinalCount,
+    topSegments: [...segmentCounts.entries()].map(([segment, count]) => ({ segment, count })).sort((a, b) => b.count - a.count).slice(0, 6),
+    bySellerType: [...sellerTypeCounts.entries()].map(([sellerType, count]) => ({ sellerType, count })).sort((a, b) => b.count - a.count),
   };
 
-  const inactiveRows = datasetRows(datasets, "inactive");
-  const clientById = new Map<string, InactiveClient>();
-  inactiveRows.forEach((row, index) => {
-    const days = daysFromInactiveRow(row);
-    const customerId = read(row, "customerId");
-    const customerName = read(row, "customer");
-    const id = customerId || normalizeText(customerName) || `cliente-${index}`;
-    const key = customerId ? `id:${customerId}` : customerName ? `nome:${normalizeText(customerName)}` : `linha:${index}`;
-    const candidate: InactiveClient = {
-      id,
-      name: customerName || customerId || "Cliente sem nome",
-      seller: read(row, "seller") || "Sem vendedor",
-      region: read(row, "region") || "Sem região",
-      days,
-      band: classifyInactivity(days, read(row, "inactiveBand")),
-      potential: numberValue(row, "potential"),
-    };
-    const current = clientById.get(key);
-    if (!current || (candidate.days !== null && (current.days === null || candidate.days < current.days))) {
-      clientById.set(key, candidate);
-    }
-  });
-  const clients = [...clientById.values()];
-  const inactivity = [...INACTIVITY_BANDS, "Sem venda"].map((band) => {
-    const bandClients = clients.filter((client) => client.band === band);
-    const potentials = bandClients.map((client) => client.potential).filter((value): value is number => value !== null);
-    return { band, count: bandClients.length, potential: potentials.length ? potentials.reduce((sum, value) => sum + value, 0) : null };
-  });
-
-  const engagementRows = datasetRows(datasets, "engagement").filter((row) => {
-    const date = parseDate(row.date);
-    return date !== null && monthKey(date) === month;
-  });
-  const visits = engagementRows.filter((row) => {
+  const engagementRows: NormalizedRow[] = validEventRows(datasetRows(datasets, "engagement"), month).map((row) => ({
+    ...row,
+    region: resolveRegion(read(row, "seller"), read(row, "customerId"), read(row, "region")),
+  }));
+  const visitRows = engagementRows.filter((row) => {
     const type = normalizeText(read(row, "eventType"));
     return type.includes("visita") || Boolean(read(row, "visitId"));
   });
-  const visitKey = (row: NormalizedRow, index: number) => {
-    const visitId = read(row, "visitId");
-    if (visitId) return `id:${visitId}`;
-    const date = parseDate(row.date);
-    const customer = read(row, "customerId") || normalizeText(read(row, "customer"));
-    if (!date || !customer) return `linha:${index}`;
-    return `fallback:${dateKey(date)}|${normalizeText(read(row, "seller"))}|${customer}`;
-  };
   const distinctVisits = new Map<string, NormalizedRow>();
-  visits.forEach((row, index) => distinctVisits.set(visitKey(row, index), row));
-  const visitByRegion = new Map<string, Set<string>>();
-  [...distinctVisits.entries()].forEach(([key, row]) => {
-    const region = read(row, "region") || "Sem região";
-    if (!visitByRegion.has(region)) visitByRegion.set(region, new Set());
-    visitByRegion.get(region)!.add(key);
+  visitRows.forEach((row, index) => {
+    const visitId = read(row, "visitId");
+    const date = parseDate(row.date);
+    const customer = customerKey(row);
+    const key = visitId
+      ? `id:${normalizeKey(visitId)}`
+      : date && customer !== "name:"
+        ? `fallback:${dateKey(date)}|${normalizeKey(read(row, "seller"))}|${customer}`
+        : `row:${index}`;
+    distinctVisits.set(key, row);
   });
-  const npsRows = engagementRows.filter((row) => {
-    const score = numberValue(row, "npsScore");
-    const type = normalizeText(read(row, "eventType"));
-    return score !== null && score >= 0 && score <= 10 && (type.includes("nps") || Boolean(read(row, "evaluationId")) || !type);
-  });
+  const visitCountByRegion = new Map<string, number>();
+  for (const row of distinctVisits.values()) {
+    const region = read(row, "region") || "Não Informada";
+    visitCountByRegion.set(region, (visitCountByRegion.get(region) ?? 0) + 1);
+  }
+  const visitTargetByRegion = new Map<string, number>();
+  for (const row of scopedTargets) {
+    const target = numberValue(row, "visitTarget");
+    if (target === null) continue;
+    const seller = read(row, "seller");
+    const region = read(row, "region") || officialRegionBySeller.get(normalizeKey(seller)) || "Não Informada";
+    visitTargetByRegion.set(region, (visitTargetByRegion.get(region) ?? 0) + target);
+  }
+  const visitRegions = new Set([...visitCountByRegion.keys(), ...visitTargetByRegion.keys()]);
+
+  const npsRows = engagementRows.filter(isNpsRow);
   const distinctNps = new Map<string, NormalizedRow>();
   npsRows.forEach((row, index) => {
     const evaluationId = read(row, "evaluationId");
     const date = parseDate(row.date);
-    const customer = read(row, "customerId") || normalizeText(read(row, "customer"));
+    const customer = customerKey(row);
     const score = numberValue(row, "npsScore");
-    const fallbackKey = date && customer
-      ? `fallback:${dateKey(date)}|${normalizeText(read(row, "seller"))}|${customer}|${score}`
-      : `linha:${index}`;
-    distinctNps.set(evaluationId ? `id:${evaluationId}` : fallbackKey, row);
+    const fallback = date && customer !== "name:"
+      ? `fallback:${dateKey(date)}|${normalizeKey(read(row, "seller"))}|${customer}|${score}`
+      : `row:${index}`;
+    distinctNps.set(evaluationId ? `id:${normalizeKey(evaluationId)}` : fallback, row);
   });
-  const promoters = [...distinctNps.values()].filter((row) => (numberValue(row, "npsScore") ?? 0) >= 9).length;
-  const detractors = [...distinctNps.values()].filter((row) => (numberValue(row, "npsScore") ?? 0) <= 6).length;
-  const neutrals = distinctNps.size - promoters - detractors;
-  const npsScore = distinctNps.size ? (promoters - detractors) / distinctNps.size * 100 : null;
+  const npsValues = [...distinctNps.values()];
+  const promoters = npsValues.filter((row) => (numberValue(row, "npsScore") ?? 0) >= 9).length;
+  const detractors = npsValues.filter((row) => (numberValue(row, "npsScore") ?? 0) <= 6).length;
+  const neutrals = npsValues.length - promoters - detractors;
+  const npsScore = npsValues.length ? (promoters - detractors) / npsValues.length * 100 : null;
   const npsByRegion = new Map<string, NormalizedRow[]>();
-  for (const row of distinctNps.values()) {
-    const region = read(row, "region") || "Sem região";
-    npsByRegion.set(region, [...(npsByRegion.get(region) ?? []), row]);
+  for (const row of npsValues) {
+    const region = read(row, "region") || "Não Informada";
+    const rows = npsByRegion.get(region) ?? [];
+    rows.push(row);
+    npsByRegion.set(region, rows);
   }
   const byRegion = [...npsByRegion.entries()].map(([region, rows]) => {
-    const high = rows.filter((row) => (numberValue(row, "npsScore") ?? 0) >= 9).length;
-    const low = rows.filter((row) => (numberValue(row, "npsScore") ?? 0) <= 6).length;
-    return { region, score: (high - low) / rows.length * 100, total: rows.length };
+    const positive = rows.filter((row) => (numberValue(row, "npsScore") ?? 0) >= 9).length;
+    const negative = rows.filter((row) => (numberValue(row, "npsScore") ?? 0) <= 6).length;
+    return { region, score: (positive - negative) / rows.length * 100, total: rows.length };
   }).sort((a, b) => b.score - a.score);
+
+  const visitRegionsSummary = [...visitRegions].map((region) => ({
+    region,
+    count: visitCountByRegion.get(region) ?? 0,
+    target: visitTargetByRegion.get(region) ?? null,
+  })).sort((a, b) => b.count - a.count);
 
   const monthDate = startOfMonth(month);
   const daysInMonth = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate();
-  const selectedDay = latestDataMonth === month ? Math.min(new Date().getDate(), daysInMonth) : daysInMonth;
+  const observedDays = currentSales.map((row) => parseDate(row.date)?.getDate() ?? 0);
+  const observedMaxDay = Math.max(0, ...observedDays);
+  const selectedDay = latestDataMonth === month
+    ? Math.max(1, Math.min(daysInMonth, observedMaxDay))
+    : daysInMonth;
   const dailyMap = new Map<number, number>();
   currentSales.forEach((row) => {
     const date = parseDate(row.date);
@@ -445,110 +855,117 @@ export function calculateDashboard(
     dailyMap.set(day, (dailyMap.get(day) ?? 0) + (numberValue(row, "revenue") ?? 0));
   });
   let running = 0;
-  const daily = Array.from({ length: Math.max(1, selectedDay) }, (_, index) => {
+  const daily = Array.from({ length: selectedDay }, (_, index) => {
     const day = index + 1;
-    const dayRevenue = dailyMap.get(day) ?? 0;
-    running += dayRevenue;
+    running += dailyMap.get(day) ?? 0;
     return {
       day: String(day).padStart(2, "0"),
-      revenue: dayRevenue,
+      revenue: dailyMap.get(day) ?? 0,
       cumulative: running,
-      target: targets.revenueTarget !== null ? targets.revenueTarget / daysInMonth * day : null,
+      target: targetRevenue !== null ? targetRevenue / daysInMonth * day : null,
     };
   });
 
-  const monthAgg = aggregateSalesByMonth(salesRows);
+  const salesHistory = aggregateSalesByMonth(salesRows);
+  const marginHistory = aggregateMarginByMonth(marginDatasetRows);
   const monthly: MonthlyPoint[] = Array.from({ length: 12 }, (_, index) => shiftMonth(month, index - 11)).map((currentMonth) => {
-    const current = monthAgg.get(currentMonth);
-    const previous = monthAgg.get(shiftMonth(currentMonth, -12));
+    const current = salesHistory.get(currentMonth);
+    const previous = salesHistory.get(shiftMonth(currentMonth, -12));
+    const currentMargin = marginHistory.get(currentMonth);
+    const previousMargin = marginHistory.get(shiftMonth(currentMonth, -12));
     return {
       month: currentMonth,
       label: formatMonth(currentMonth),
-      revenue: current ? current.revenue : null,
-      previousRevenue: previous ? previous.revenue : null,
-      weight: current ? current.weight : null,
-      previousWeight: previous ? previous.weight : null,
-      contributionPct: current?.hasContribution && current.revenue ? current.contribution / current.revenue * 100 : null,
-      previousContributionPct: previous?.hasContribution && previous.revenue ? previous.contribution / previous.revenue * 100 : null,
-      margin2Pct: current?.hasMargin2 && current.revenue ? current.margin2 / current.revenue * 100 : null,
-      previousMargin2Pct: previous?.hasMargin2 && previous.revenue ? previous.margin2 / previous.revenue * 100 : null,
+      revenue: current?.revenue ?? null,
+      previousRevenue: previous?.revenue ?? null,
+      weight: current ? current.weight / 1000 : null,
+      previousWeight: previous ? previous.weight / 1000 : null,
+      contributionPct: currentMargin?.contributionPct ?? null,
+      previousContributionPct: previousMargin?.contributionPct ?? null,
+      margin2Pct: currentMargin?.margin2Pct ?? null,
+      previousMargin2Pct: previousMargin?.margin2Pct ?? null,
     };
   });
 
-  const salesHistoryByClient = new Map<string, Map<string, { date: Date; revenue: number }>>();
-  for (const row of salesRows) {
-    const customerKey = read(row, "customerId") || normalizeText(read(row, "customer"));
-    const date = parseDate(row.date);
-    if (!customerKey || !date) continue;
-    const transactionKey = read(row, "invoiceId") || read(row, "orderId") || dateKey(date);
-    const customerPurchases = salesHistoryByClient.get(customerKey) ?? new Map();
-    const existing = customerPurchases.get(transactionKey) ?? { date, revenue: 0 };
-    existing.revenue += numberValue(row, "revenue") ?? 0;
-    if (date > existing.date) existing.date = date;
-    customerPurchases.set(transactionKey, existing);
-    salesHistoryByClient.set(customerKey, customerPurchases);
-  }
   const reactivatedBySeller = new Map<string, { count: number; revenue: number }>();
-  const reactivatedIds = new Set<string>();
-  let recoveredRevenue = 0;
-  let hasRecoveryRevenue = false;
-  for (const [customerKey, purchaseMap] of salesHistoryByClient) {
-    const purchases = [...purchaseMap.values()].sort((a, b) => b.date.getTime() - a.date.getTime());
-    if (purchases.length < 2 || monthKey(purchases[0].date) !== month) continue;
-    const daysBetween = Math.floor((purchases[0].date.getTime() - purchases[1].date.getTime()) / 86_400_000);
-    if (daysBetween < 60) continue;
-    reactivatedIds.add(customerKey);
-    recoveredRevenue += purchases[0].revenue;
-    hasRecoveryRevenue = true;
-    const sourceRow = currentSales.find((row) => (read(row, "customerId") || normalizeText(read(row, "customer"))) === customerKey);
-    const seller = sourceRow ? read(sourceRow, "seller") || "Sem vendedor" : "Sem vendedor";
-    const aggregate = reactivatedBySeller.get(seller) ?? { count: 0, revenue: 0 };
-    aggregate.count += 1;
-    aggregate.revenue += purchases[0].revenue;
-    reactivatedBySeller.set(seller, aggregate);
+  const reactivatedByBand = new Map<string, number>(INACTIVITY_BANDS.map((band) => [band, 0]));
+  const currentSalesByClient = new Map<string, { revenue: number; sellerRevenue: Map<string, number> }>();
+  for (const row of currentSales) {
+    const key = customerKey(row);
+    if (key === "name:") continue;
+    const client = currentSalesByClient.get(key) ?? { revenue: 0, sellerRevenue: new Map<string, number>() };
+    const rowRevenue = numberValue(row, "revenue") ?? 0;
+    client.revenue += rowRevenue;
+    const seller = read(row, "seller") || "Sem vendedor";
+    client.sellerRevenue.set(seller, (client.sellerRevenue.get(seller) ?? 0) + rowRevenue);
+    currentSalesByClient.set(key, client);
   }
+  let recoveredRevenue = 0;
+  let reactivatedCount = 0;
+  for (const [key, sale] of currentSalesByClient) {
+    const client = inactiveByCustomer.get(key);
+    if (!client || client.days === null || client.days < 60) continue;
+    reactivatedCount += 1;
+    recoveredRevenue += sale.revenue;
+    reactivatedByBand.set(client.band, (reactivatedByBand.get(client.band) ?? 0) + 1);
+    const seller = [...sale.sellerRevenue.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Sem vendedor";
+    const totals = reactivatedBySeller.get(seller) ?? { count: 0, revenue: 0 };
+    totals.count += 1;
+    totals.revenue += sale.revenue;
+    reactivatedBySeller.set(seller, totals);
+  }
+  const hasReactivationSources = Boolean(datasets.sales && datasets.inactive);
 
   const importedAt = Object.values(datasets).map((dataset) => dataset?.importedAt).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
   const missing: string[] = [];
   if (!salesDataset) missing.push("pedidos/faturamento");
-  if (!datasets.targets) missing.push("metas");
+  if (!datasets.targets) missing.push("metas complementares");
+  if (!datasets.sellerTargets) missing.push("metas oficiais de peso");
   if (!datasets.engagement) missing.push("visitas e NPS");
   if (!datasets.quotes) missing.push("cotações");
   if (!datasets.inactive) missing.push("clientes inativos");
-  if (!salesRows.some((row) => row.contributionRs !== null && row.contributionRs !== undefined)) missing.push("margem de contribuição");
-  if (!salesRows.some((row) => row.margin2Rs !== null && row.margin2Rs !== undefined)) missing.push("margem II");
+  if (!datasets.margin) missing.push("margem de contribuição");
 
   return {
     month,
     latestDataMonth,
     importedAt,
-    hasSales: Boolean(salesDataset),
+    hasSales: Boolean(salesDataset && currentSales.length),
     revenue,
     weight,
-    targetRevenue: targets.revenueTarget,
-    targetWeight: targets.weightTarget,
-    contributionPct,
-    margin2Pct,
+    ticketAverage,
+    pricePerKg,
+    targetRevenue,
+    targetWeight: hasOfficialWeightTargets ? officialWeightTargetTotal : targets.weightTarget,
+    contributionPct: margin.contributionPct,
+    margin2Pct: margin.margin2Pct,
+    months: monthKeys,
     positivityPct,
     positiveCustomers,
     activePortfolio: targets.activePortfolio,
     orderCount,
     channelTotals,
-    quotes: quotesSummary,
+    quotes,
     visits: {
       count: datasets.engagement ? distinctVisits.size : null,
       target: targets.visitTarget,
-      byRegion: [...visitByRegion.entries()].map(([region, ids]) => ({ region, count: ids.size })).sort((a, b) => b.count - a.count),
+      byRegion: visitRegionsSummary,
     },
-    nps: { score: npsScore, total: distinctNps.size, promoters, neutrals, detractors, byRegion },
+    nps: { score: npsScore, total: npsValues.length, promoters, neutrals, detractors, byRegion },
     rankings,
     daily,
     monthly,
     inactivity,
-    inactiveClients: clients,
+    inactiveClients,
+    inactiveSummary,
     reactivated: {
-      count: salesDataset ? reactivatedIds.size : null,
-      recoveredRevenue: salesDataset && hasRecoveryRevenue ? recoveredRevenue : null,
+      count: hasReactivationSources ? reactivatedCount : null,
+      recoveredRevenue: hasReactivationSources ? recoveredRevenue : null,
+      ticketAverage: hasReactivationSources && reactivatedCount ? recoveredRevenue / reactivatedCount : null,
+      ratePct: hasReactivationSources && inactiveSummary.inactiveCount
+        ? reactivatedCount / inactiveSummary.inactiveCount * 100
+        : null,
+      byBand: INACTIVITY_BANDS.map((band) => ({ band, count: reactivatedByBand.get(band) ?? 0 })),
       bySeller: [...reactivatedBySeller.entries()].map(([seller, value]) => ({ seller, ...value })).sort((a, b) => b.count - a.count),
     },
     missing,

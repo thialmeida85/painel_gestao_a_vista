@@ -17,6 +17,17 @@ O painel oferece modo claro (fundo cinza 15%, cards brancos, texto azul e detalh
 
 `server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
 
+## Fontes e regras do painel
+
+- **Gestão da Produção:** única fonte de faturamento e peso. O painel considera notas fiscais com faturamento positivo, exclui cancelamentos/devoluções e deduplica por pedido, NF e item.
+- **MargemResumo:** alimenta MCII Reposição e MCII Estoque pela aba `Por vendedor`, com percentuais ponderados pela receita líquida.
+- **Gestão de Cotações:** consolida primeiro as linhas por número da cotação; a conversão é calculada por cliente/semana ou pelo identificador de negociação explicitamente mapeado.
+- **Meta Distribuição por Vendedor:** fonte oficial das metas individuais de peso, regiões e metas globais dos cabeçalhos. `Modelo_Metas` complementa metas de faturamento, visitas e carteira sem substituir essas metas de peso.
+- **Clientes Inativos:** dimensiona clientes únicos, faixas de inatividade, limites de crédito e reativação no mês; registros `Sem Venda` ficam separados.
+- **Visitas e NPS:** conta visitas e avaliações distintas por seus identificadores e usa fallback de região pelas metas e pela base de clientes.
+
+A comparação anual só aparece quando há dados reais importados para os períodos comparados. O painel ainda não persiste consolidações mensais no PostgreSQL nem semeia automaticamente 24 meses de histórico.
+
 ## Deploy no Render
 
 O `render.yaml` configura um Web Service Docker ligado à branch `main`, com health check em `/api/health`. Conecte o repositório `thialmeida85/painel_gestao_a_vista` ao Render e crie o serviço usando o Blueprint encontrado no repositório. O Render fornece `PORT`; o servidor escuta em `0.0.0.0`.

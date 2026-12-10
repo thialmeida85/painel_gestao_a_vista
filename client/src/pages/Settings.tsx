@@ -55,7 +55,7 @@ function ImportCard({ kind, current, onImported }: {
       setLoadingPreview(false);
       worker.terminate();
     };
-    worker.postMessage({ action: "preview", fileName: selectedFile.name, fileData, sheetName }, [fileData]);
+    worker.postMessage({ action: "preview", fileName: selectedFile.name, fileData, sheetName, kind }, [fileData]);
   };
 
   const handleFile = async (selectedFile?: File) => {
