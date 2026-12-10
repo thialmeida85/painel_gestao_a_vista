@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { ArrowLeft, ArrowRight, BarChart3, CirclePause, CirclePlay, Expand, FileSpreadsheet, Maximize, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, CirclePause, CirclePlay, Expand, FileSpreadsheet, Maximize, Moon, Settings2, Sun } from "lucide-react";
 import DashboardScreen from "@/components/dashboard/DashboardScreens";
 import { calculateDashboard } from "@/data/analytics";
 import type { DatasetKind, ImportedDataset, LocalSettings } from "@/data/types";
@@ -21,7 +21,7 @@ const tonnes = (value: number | null) => value === null ? "—" : `${(value / 10
 const percent = (value: number | null) => value === null ? "—" : `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 
 export default function Home() {
-  const { theme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const [datasets, setDatasets] = useState<Partial<Record<DatasetKind, ImportedDataset>>>({});
   const [settings, setSettings] = useState<LocalSettings>(DEFAULT_SETTINGS);
   const [screen, setScreen] = useState(0);
@@ -152,6 +152,10 @@ export default function Home() {
       </div>
       <div className="header-actions">
         <div className="clock-block"><strong>{clock.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong><span>{clock.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}</span></div>
+        <button type="button" className="header-icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "light" ? "Ativar modo contraste azul" : "Ativar visual padrão"} aria-pressed={theme === "dark"} title={theme === "light" ? "Ativar modo contraste azul" : "Ativar visual padrão"}>
+          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          <span>{theme === "light" ? "Contraste" : "Padrão"}</span>
+        </button>
         <Link href="/configuracoes" className="header-icon-button" aria-label="Abrir configurações"><Settings2 size={18} /><span>Configurar</span></Link>
       </div>
     </header>

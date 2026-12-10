@@ -41,39 +41,67 @@
 }
 
 :root {
+  --background: #d9d9d9;
+  --foreground: #253575;
+  --card: #ffffff;
+  --card-foreground: #253575;
+  --popover: #ffffff;
+  --popover-foreground: #253575;
+  --primary: #f18008;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f7;
+  --secondary-foreground: #253575;
+  --muted: #eef1f7;
+  --muted-foreground: #526184;
+  --accent: #f18008;
+  --accent-foreground: #ffffff;
+  --destructive: #c43545;
+  --border: #cbd2e0;
+  --input: #cbd2e0;
+  --ring: #f18008;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #253575;
+  --sidebar-primary: #f18008;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eef1f7;
+  --sidebar-accent-foreground: #253575;
+  --sidebar-border: #cbd2e0;
+  --sidebar-ring: #f18008;
+  --chart-1: #f18008;
+  --chart-2: #218458;
+  --chart-3: #a96a00;
+  --chart-4: #c43545;
+  --chart-5: #66758e;
+  --chart-grid: #dce1ea;
+  --radius: 0.75rem;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+
+.dark {
   --background: #253575;
   --foreground: #ffffff;
   --card: #1d2d69;
   --card-foreground: #ffffff;
   --popover: #1d2d69;
   --popover-foreground: #ffffff;
-  --primary: #f18008;
-  --primary-foreground: #ffffff;
   --secondary: #2b3d7b;
   --secondary-foreground: #ffffff;
   --muted: #30427d;
   --muted-foreground: #e8ebf6;
-  --accent: #f18008;
-  --accent-foreground: #ffffff;
   --destructive: #ff6675;
   --border: #52639a;
   --input: #43558f;
-  --ring: #f18008;
   --sidebar: #1e2e6a;
   --sidebar-foreground: #ffffff;
-  --sidebar-primary: #f18008;
-  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #2b3d7b;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #52639a;
-  --sidebar-ring: #f18008;
-  --chart-1: #f18008;
   --chart-2: #4dd59a;
   --chart-3: #f2b84b;
   --chart-4: #ff6675;
   --chart-5: #8b9bb1;
-  --radius: 0.75rem;
-  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  --chart-grid: #213148;
   color-scheme: dark;
 }
 
@@ -86,7 +114,7 @@ a { color: inherit; text-decoration: none; }
 button:not(:disabled), a, select:not(:disabled) { cursor: pointer; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-.tv-shell { --cyan: #f18008; --green: #4dd59a; --amber: #f18008; --red: #ff6675; min-height: 100vh; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(ellipse at 44% -18%, rgba(241, 128, 8, .12), transparent 45%), #253575; color: #ffffff; }
+.tv-shell { --cyan: var(--primary); --green: var(--chart-2); --amber: var(--primary); --red: var(--chart-4); min-height: 100vh; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(ellipse at 44% -18%, rgba(241, 128, 8, .12), transparent 45%), #253575; color: #ffffff; }
 .tv-header { height: 90px; flex: 0 0 90px; display: grid; grid-template-columns: minmax(245px, 1fr) minmax(300px, 1.3fr) minmax(245px, 1fr); align-items: center; padding: 0 2.15vw; border-bottom: 1px solid #465894; background: rgba(29, 45, 105, .96); }
 .brand-block, .header-actions, .header-center, .brand-name, .live-status { display: flex; align-items: center; }
 .brand-block { gap: 10px; min-width: 0; }
@@ -442,3 +470,98 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+html:not(.dark) body { background: #d9d9d9; color: #253575; }
+html:not(.dark) .tv-shell { background: #d9d9d9; color: #253575; }
+html:not(.dark) .settings-page { background: #d9d9d9; }
+html:not(.dark) .tv-shell *,
+html:not(.dark) .settings-page * { color: #253575; }
+
+html:not(.dark) .tv-shell .tv-header,
+html:not(.dark) .tv-shell .ticker-bar,
+html:not(.dark) .tv-shell .tv-footer {
+  border-color: #cbd2e0;
+  background: #ffffff;
+  box-shadow: 0 5px 16px rgba(37, 53, 117, .06);
+}
+html:not(.dark) .tv-shell .metric-card,
+html:not(.dark) .tv-shell .panel,
+html:not(.dark) .tv-shell .channel-card,
+html:not(.dark) .tv-shell .nps-region-row,
+html:not(.dark) .tv-shell .inactive-card {
+  border-color: #d6dbe5;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(37, 53, 117, .08);
+}
+html:not(.dark) .tv-shell .ticker-period { border-color: #d6dbe5; }
+html:not(.dark) .tv-shell .ticker-period select,
+html:not(.dark) .tv-shell .ranking-sort-toolbar select {
+  border-color: #cbd2e0;
+  background: #ffffff;
+}
+html:not(.dark) .tv-shell .meter,
+html:not(.dark) .tv-shell .mini-meter,
+html:not(.dark) .settings-page .import-progress { background: #e6eaf1; }
+html:not(.dark) .tv-shell .loading-orbit { border-color: #e6eaf1; border-top-color: #f18008; }
+html:not(.dark) .tv-shell .nps-gauge { background: conic-gradient(var(--gauge-color, var(--green)) var(--nps-angle), #e6eaf1 0); }
+html:not(.dark) .tv-shell .nps-gauge::before { background: #ffffff; }
+html:not(.dark) .tv-shell .header-icon-button,
+html:not(.dark) .tv-shell .screen-nav-dot:hover,
+html:not(.dark) .tv-shell .footer-control:hover {
+  border-color: #cbd2e0;
+  background: #eef1f7;
+}
+html:not(.dark) .tv-shell .manual-toast,
+html:not(.dark) .tv-shell .import-shortcut {
+  border-color: rgba(241, 128, 8, .35);
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(37, 53, 117, .16);
+}
+
+html:not(.dark) .settings-page .settings-panel,
+html:not(.dark) .settings-page .import-card {
+  border-color: #d6dbe5;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(37, 53, 117, .08);
+}
+html:not(.dark) .settings-page .storage-callout { background: rgba(241, 128, 8, .07); }
+html:not(.dark) .settings-page .dataset-current { border-color: #d6dbe5; background: #f7f8fb; }
+html:not(.dark) .settings-page .file-drop { border-color: #b9c3d5; background: #fafbfc; }
+html:not(.dark) .settings-page .file-drop:hover { border-color: #f18008; background: rgba(241, 128, 8, .06); }
+html:not(.dark) .settings-page .field-control select,
+html:not(.dark) .settings-page .field-control input {
+  border-color: #cbd2e0;
+  background: #ffffff;
+}
+html:not(.dark) .settings-page .mapping-area,
+html:not(.dark) .settings-page .looker-settings,
+html:not(.dark) .settings-page .settings-save-row { border-color: #d6dbe5; }
+html:not(.dark) .settings-page .button-primary,
+html:not(.dark) .tv-shell .manual-toast button { color: #ffffff; }
+html:not(.dark) .settings-page .saved-pill,
+html:not(.dark) .settings-page .success-message { color: #218458; }
+html:not(.dark) .settings-page .error-message,
+html:not(.dark) .settings-page .field-control em { color: #c43545; }
+html:not(.dark) .settings-page .import-icon,
+html:not(.dark) .tv-shell .file-prompt-icon { color: #f18008; }
+html:not(.dark) .settings-page .storage-dot { background-color: #f18008; }
+html:not(.dark) .settings-page .icon-button.danger:hover { color: #c43545; }
+
+html:not(.dark) .tv-shell .screen-number,
+html:not(.dark) .tv-shell .channel-values > span,
+html:not(.dark) .tv-shell .inactive-list-summary,
+html:not(.dark) .tv-shell .screen-nav-dot.active,
+html:not(.dark) .tv-shell .resume-control { color: #f18008; }
+html:not(.dark) .tv-shell .metric-icon,
+html:not(.dark) .tv-shell .metric-progress-label,
+html:not(.dark) .tv-shell .inactive-card-top svg,
+html:not(.dark) .tv-shell .inactive-potential { color: var(--tone, var(--band-color)); }
+html:not(.dark) .tv-shell .conversion-hero strong,
+html:not(.dark) .tv-shell .nps-region-row strong,
+html:not(.dark) .tv-shell .reactivation-number strong { color: #218458; }
+html:not(.dark) .tv-shell .nps-gauge-inner { color: var(--gauge-color, var(--green)); }
+html:not(.dark) .tv-shell .ticker-item:nth-of-type(3) strong { color: #f18008; }
+html:not(.dark) .tv-shell .ticker-item:nth-of-type(4) strong { color: #218458; }
+html:not(.dark) .tv-shell .text-good { color: #218458 !important; }
+html:not(.dark) .tv-shell .text-warn { color: #a96a00 !important; }
+html:not(.dark) .tv-shell .text-bad { color: #c43545 !important; }
