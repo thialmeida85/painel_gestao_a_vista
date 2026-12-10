@@ -152,9 +152,9 @@ export default function Home() {
       </div>
       <div className="header-actions">
         <div className="clock-block"><strong>{clock.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong><span>{clock.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}</span></div>
-        <button type="button" className="header-icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "light" ? "Ativar modo contraste azul" : "Ativar visual padrão"} aria-pressed={theme === "dark"} title={theme === "light" ? "Ativar modo contraste azul" : "Ativar visual padrão"}>
+        <button type="button" className="header-icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "light" ? "Ativar modo escuro" : "Ativar modo claro"} aria-pressed={theme === "dark"} title={theme === "light" ? "Ativar modo escuro" : "Ativar modo claro"}>
           {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
-          <span>{theme === "light" ? "Contraste" : "Padrão"}</span>
+          <span>{theme === "light" ? "Modo escuro" : "Modo claro"}</span>
         </button>
         <Link href="/configuracoes" className="header-icon-button" aria-label="Abrir configurações"><Settings2 size={18} /><span>Configurar</span></Link>
       </div>

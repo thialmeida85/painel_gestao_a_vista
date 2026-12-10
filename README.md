@@ -13,7 +13,7 @@ Copie `.env.example` para `.env` e ajuste as variáveis necessárias. O `.env` �
 
 O painel MVP não exige banco nem credenciais de plataforma: planilhas e configurações são armazenadas no IndexedDB do navegador. Login OAuth e registros de usuários são opcionais e exigem as variáveis da plataforma e uma conexão PostgreSQL.
 
-O painel oferece o visual padrão (fundo cinza 15%, cards brancos, texto azul e detalhes laranja) e o modo contraste azul-marinho. Alterne pelo botão no cabeçalho; a preferência fica salva neste navegador.
+O painel oferece modo claro (fundo cinza 15%, cards brancos, texto azul e detalhes laranja) e modo escuro (formato azul-marinho atual). Alterne pelo botão no cabeçalho; a preferência fica salva neste navegador.
 
 `server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
 
