@@ -59,7 +59,8 @@ export async function saveCurrentCommercialSnapshot(snapshot: CommercialSnapshot
        (snapshot_id, name, region, channel, seller_type, volume, value, average_price, target_percent)
        select $1, seller->>'name', seller->>'region', seller->>'channel', seller->>'sellerType',
               (seller->>'volume')::numeric, (seller->>'value')::numeric,
-              (seller->>'averagePrice')::numeric, (seller->>'targetPercent')::numeric
+              (seller->>'averagePrice')::numeric,
+              coalesce((seller->>'targetPercent')::numeric, 0)
          from jsonb_array_elements($2::jsonb) as seller`,
       [snapshotId, JSON.stringify(snapshot.sellers)],
     );

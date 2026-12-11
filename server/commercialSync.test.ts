@@ -37,7 +37,7 @@ describe("commercial spreadsheet sync", () => {
     ]);
 
     expect(snapshot.summaries).toHaveLength(2);
-    expect(snapshot.summaries[0]).toMatchObject({ channel: "Varejo", volume: 1, value: 5000, margin1: 0, targetPercent: 0 });
+    expect(snapshot.summaries[0]).toMatchObject({ channel: "Varejo", volume: 1, value: 5000, margin1: null, targetPercent: null });
     expect(snapshot.sellers.map((seller) => seller.name)).toEqual(["Beto", "Ana"]);
     expect(snapshot.monthly).toHaveLength(1);
     expect(snapshot.regions).toEqual([]);

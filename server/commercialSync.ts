@@ -99,6 +99,11 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
     margin2: number;
     targetValue: number;
     targetVolume: number;
+    hasPreviousYear: boolean;
+    hasMargin1: boolean;
+    hasMargin2: boolean;
+    hasTargetValue: boolean;
+    hasTargetVolume: boolean;
     count: number;
   }>();
   const sellers = new Map<string, {
@@ -113,8 +118,23 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
     margin2: number;
     targetValue: number;
     targetVolume: number;
+    hasPreviousYear: boolean;
+    hasMargin1: boolean;
+    hasMargin2: boolean;
+    hasTargetValue: boolean;
+    hasTargetVolume: boolean;
   }>();
-  const monthly = new Map<string, { value: number; previousYear: number; margin1: number; margin2: number; volume: number; count: number }>();
+  const monthly = new Map<string, {
+    value: number;
+    previousYear: number;
+    margin1: number;
+    margin2: number;
+    volume: number;
+    count: number;
+    hasPreviousYear: boolean;
+    hasMargin1: boolean;
+    hasMargin2: boolean;
+  }>();
   const regions = new Map<string, { sales: number; potential: number; cities: Map<string, number> }>();
   let latestCompetencia = "";
 
@@ -134,15 +154,30 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
       margin2: 0,
       targetValue: 0,
       targetVolume: 0,
+      hasPreviousYear: false,
+      hasMargin1: false,
+      hasMargin2: false,
+      hasTargetValue: false,
+      hasTargetVolume: false,
       count: 0,
     };
     channelSummary.volume += volume;
     channelSummary.value += value;
-    channelSummary.previousYear += parseNumber(row.previous_year_value_brl);
-    channelSummary.margin1 += parseNumber(row.margin1_brl);
-    channelSummary.margin2 += parseNumber(row.margin2_brl);
-    channelSummary.targetValue += parseNumber(row.meta_brl);
-    channelSummary.targetVolume += parseNumber(row.meta_kg) / 1000;
+    const previousYear = parseNumber(row.previous_year_value_brl);
+    const margin1 = parseNumber(row.margin1_brl);
+    const margin2 = parseNumber(row.margin2_brl);
+    const targetValue = parseNumber(row.meta_brl);
+    const targetVolume = parseNumber(row.meta_kg) / 1000;
+    channelSummary.previousYear += previousYear;
+    channelSummary.margin1 += margin1;
+    channelSummary.margin2 += margin2;
+    channelSummary.targetValue += targetValue;
+    channelSummary.targetVolume += targetVolume;
+    channelSummary.hasPreviousYear ||= previousYear > 0;
+    channelSummary.hasMargin1 ||= margin1 > 0;
+    channelSummary.hasMargin2 ||= margin2 > 0;
+    channelSummary.hasTargetValue ||= targetValue > 0;
+    channelSummary.hasTargetVolume ||= targetVolume > 0;
     channelSummary.count += 1;
     channels.set(rowChannel, channelSummary);
 
@@ -159,21 +194,44 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
       margin2: 0,
       targetValue: 0,
       targetVolume: 0,
+      hasPreviousYear: false,
+      hasMargin1: false,
+      hasMargin2: false,
+      hasTargetValue: false,
+      hasTargetVolume: false,
     };
     seller.volume += volume;
     seller.value += value;
-    seller.previousYear += parseNumber(row.previous_year_value_brl);
-    seller.margin1 += parseNumber(row.margin1_brl);
-    seller.margin2 += parseNumber(row.margin2_brl);
-    seller.targetValue += parseNumber(row.meta_brl);
-    seller.targetVolume += parseNumber(row.meta_kg) / 1000;
+    seller.previousYear += previousYear;
+    seller.margin1 += margin1;
+    seller.margin2 += margin2;
+    seller.targetValue += targetValue;
+    seller.targetVolume += targetVolume;
+    seller.hasPreviousYear ||= previousYear > 0;
+    seller.hasMargin1 ||= margin1 > 0;
+    seller.hasMargin2 ||= margin2 > 0;
+    seller.hasTargetValue ||= targetValue > 0;
+    seller.hasTargetVolume ||= targetVolume > 0;
     sellers.set(sellerKey, seller);
 
-    const month = monthly.get(competencia) ?? { value: 0, previousYear: 0, margin1: 0, margin2: 0, volume: 0, count: 0 };
+    const month = monthly.get(competencia) ?? {
+      value: 0,
+      previousYear: 0,
+      margin1: 0,
+      margin2: 0,
+      volume: 0,
+      count: 0,
+      hasPreviousYear: false,
+      hasMargin1: false,
+      hasMargin2: false,
+    };
     month.value += value;
-    month.previousYear += parseNumber(row.previous_year_value_brl);
-    month.margin1 += parseNumber(row.margin1_brl);
-    month.margin2 += parseNumber(row.margin2_brl);
+    month.previousYear += previousYear;
+    month.margin1 += margin1;
+    month.margin2 += margin2;
+    month.hasPreviousYear ||= previousYear > 0;
+    month.hasMargin1 ||= margin1 > 0;
+    month.hasMargin2 ||= margin2 > 0;
     month.volume += volume;
     month.count += 1;
     monthly.set(competencia, month);
@@ -201,14 +259,14 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
       channel: name,
       volume: summary.volume,
       value: summary.value,
-      margin1: summary.value ? (summary.margin1 / summary.value) * 100 : 0,
-      margin2: summary.value ? (summary.margin2 / summary.value) * 100 : 0,
-      previousYear: summary.previousYear ? ((summary.value / summary.previousYear) - 1) * 100 : 0,
-      targetPercent: summary.targetValue
+      margin1: summary.hasMargin1 && summary.value ? (summary.margin1 / summary.value) * 100 : null,
+      margin2: summary.hasMargin2 && summary.value ? (summary.margin2 / summary.value) * 100 : null,
+      previousYear: summary.hasPreviousYear ? ((summary.value / summary.previousYear) - 1) * 100 : null,
+      targetPercent: summary.hasTargetValue
         ? (summary.value / summary.targetValue) * 100
-        : summary.targetVolume
+        : summary.hasTargetVolume
           ? (summary.volume / summary.targetVolume) * 100
-          : 0,
+          : null,
       averagePrice: summary.volume ? summary.value / summary.volume : 0,
       ticket: summary.count ? summary.value / summary.count : 0,
     }];
@@ -219,9 +277,9 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
     .map(([competencia, values]) => ({
       month: monthLabel(competencia),
       value: values.value,
-      previousYear: values.previousYear,
-      margin1: values.value ? (values.margin1 / values.value) * 100 : 0,
-      margin2: values.value ? (values.margin2 / values.value) * 100 : 0,
+      previousYear: values.hasPreviousYear ? values.previousYear : null,
+      margin1: values.hasMargin1 && values.value ? (values.margin1 / values.value) * 100 : null,
+      margin2: values.hasMargin2 && values.value ? (values.margin2 / values.value) * 100 : null,
       averagePrice: values.volume ? values.value / values.volume : 0,
       ticket: values.count ? values.value / values.count : 0,
     }));
@@ -235,11 +293,11 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
       .map((seller) => ({
         ...seller,
         averagePrice: seller.volume ? seller.value / seller.volume : 0,
-        targetPercent: seller.targetValue
+        targetPercent: seller.hasTargetValue
           ? (seller.value / seller.targetValue) * 100
-          : seller.targetVolume
+          : seller.hasTargetVolume
             ? (seller.volume / seller.targetVolume) * 100
-            : 0,
+            : null,
       })),
     monthly: monthlyRows,
     regions: [...regions.entries()].map(([region, values]) => {

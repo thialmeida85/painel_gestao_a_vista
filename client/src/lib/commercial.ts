@@ -5,10 +5,10 @@ export type ChannelSummary = {
   channel: Channel;
   volume: number;
   value: number;
-  margin1: number;
-  margin2: number;
-  previousYear: number;
-  targetPercent: number;
+  margin1: number | null;
+  margin2: number | null;
+  previousYear: number | null;
+  targetPercent: number | null;
   averagePrice: number;
   ticket: number;
 };
@@ -21,15 +21,15 @@ export type Seller = {
   volume: number;
   value: number;
   averagePrice: number;
-  targetPercent: number;
+  targetPercent: number | null;
 };
 
 export type MonthlyPoint = {
   month: string;
   value: number;
-  previousYear: number;
-  margin1: number;
-  margin2: number;
+  previousYear: number | null;
+  margin1: number | null;
+  margin2: number | null;
   averagePrice: number;
   ticket: number;
 };

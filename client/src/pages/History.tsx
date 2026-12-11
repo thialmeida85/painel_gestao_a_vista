@@ -13,25 +13,29 @@ const lines = [
 type LineKey = typeof lines[number]["key"];
 
 function valueOf(point: CommercialSnapshot["monthly"][number], key: LineKey) {
-  return Number(point[key] || 0);
+  return point[key];
 }
 function scaleFor(snapshot: CommercialSnapshot, key: LineKey) {
-  const values = snapshot.monthly.map(point => valueOf(point, key));
+  const values = snapshot.monthly.map(point => valueOf(point, key)).filter((value): value is number => value !== null);
+  if (!values.length) return null;
   const min = Math.min(...values, 0);
   const max = Math.max(...values, 1);
   return { min, max: max === min ? min + 1 : max };
 }
 function linePoints(snapshot: CommercialSnapshot, key: LineKey) {
   const scale = scaleFor(snapshot, key);
+  if (!scale) return "";
   const last = Math.max(snapshot.monthly.length - 1, 1);
   return snapshot.monthly.map((point, index) => {
-    const ratio = (valueOf(point, key) - scale.min) / (scale.max - scale.min);
+    const value = valueOf(point, key);
+    if (value === null) return null;
+    const ratio = (value - scale.min) / (scale.max - scale.min);
     return `${(index / last) * 100},${100 - Math.max(0, Math.min(1, ratio)) * 100}`;
-  }).join(" ");
+  }).filter((point): point is string => point !== null).join(" ");
 }
 function HistoryChart({ snapshot }: { snapshot: CommercialSnapshot }) {
   const maxColumn = Math.max(...snapshot.monthly.map(point => Number(point.value || 0)), 1);
-  return <div className="history-chart"><div className="history-y-axis"><span>{maxColumn.toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .75).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .5).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .25).toLocaleString("pt-BR")}</span><span>0</span></div><div className="history-grid">{snapshot.monthly.map(point => <div className="history-column" key={point.month}><div className="history-plot"><div className="history-line-layer" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">{lines.map(line => <polyline key={line.key} points={linePoints(snapshot, line.key)} fill="none" stroke={line.color} strokeWidth={line.dashed ? "0.8" : "1.15"} strokeDasharray={line.dashed ? "3 2" : undefined} vectorEffect="non-scaling-stroke" />)}</svg></div><div className="history-bar" style={{ height: `${(Number(point.value || 0) / maxColumn) * 100}%` }}><span>{Number(point.value || 0).toLocaleString("pt-BR")}</span></div></div><span className="history-month">{point.month}</span></div>)}</div><div className="history-legend">{lines.map(line => <span key={line.key}><i className="legend-line" style={{ borderColor: line.color, borderTopStyle: line.dashed ? "dashed" : "solid" }} />{line.label}</span>)}<span><i className="legend-bar" />Vendas mensais em colunas</span></div><div className="history-note history-note--scale"><CircleHelp size={13} />As linhas têm escala própria para permitir comparar valor, margens, preço e ticket no mesmo painel; os valores originais estão na base mensal.</div></div>;
+  return <div className="history-chart"><div className="history-y-axis"><span>{maxColumn.toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .75).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .5).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .25).toLocaleString("pt-BR")}</span><span>0</span></div><div className="history-grid">{snapshot.monthly.map(point => <div className="history-column" key={point.month}><div className="history-plot"><div className="history-line-layer" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">{lines.map(line => linePoints(snapshot, line.key) ? <polyline key={line.key} points={linePoints(snapshot, line.key)} fill="none" stroke={line.color} strokeWidth={line.dashed ? "0.8" : "1.15"} strokeDasharray={line.dashed ? "3 2" : undefined} vectorEffect="non-scaling-stroke" /> : null)}</svg></div><div className="history-bar" style={{ height: `${(Number(point.value || 0) / maxColumn) * 100}%` }}><span>{Number(point.value || 0).toLocaleString("pt-BR")}</span></div></div><span className="history-month">{point.month}</span></div>)}</div><div className="history-legend">{lines.filter(line => linePoints(snapshot, line.key)).map(line => <span key={line.key}><i className="legend-line" style={{ borderColor: line.color, borderTopStyle: line.dashed ? "dashed" : "solid" }} />{line.label}</span>)}<span><i className="legend-bar" />Vendas mensais em colunas</span></div><div className="history-note history-note--scale"><CircleHelp size={13} />As linhas têm escala própria para permitir comparar valor, margens, preço e ticket no mesmo painel; os valores originais estão na base mensal.</div></div>;
 }
 
 export default function History() {

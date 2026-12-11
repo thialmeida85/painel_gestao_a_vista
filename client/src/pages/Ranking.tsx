@@ -4,7 +4,7 @@ import { money, number, Seller } from "@/lib/commercial";
 import { useCommercialData } from "@/components/CommercialDataProvider";
 
 export function SellerRow({ seller, rank }: { seller: Seller; rank: number }) {
-  return <div className="seller-row"><span className="seller-rank">{String(rank).padStart(2, "0")}</span><div className="seller-name"><strong>{seller.name}</strong><span>{seller.region}</span></div><span>{number(seller.volume)} t</span><span>{money(seller.value)}</span><span>{money(seller.averagePrice)}</span><div className="seller-target"><strong>{seller.targetPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</strong><span><i style={{ width: `${Math.min(100, Math.max(0, seller.targetPercent))}%` }} /></span></div></div>;
+  return <div className="seller-row"><span className="seller-rank">{String(rank).padStart(2, "0")}</span><div className="seller-name"><strong>{seller.name}</strong><span>{seller.region}</span></div><span>{number(seller.volume)} t</span><span>{money(seller.value)}</span><span>{money(seller.averagePrice)}</span><div className="seller-target"><strong>{seller.targetPercent === null ? "não informado" : `${seller.targetPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}</strong><span><i style={{ width: `${Math.min(100, Math.max(0, seller.targetPercent ?? 0))}%` }} /></span></div></div>;
 }
 
 export default function Ranking() {
