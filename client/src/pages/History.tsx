@@ -3,8 +3,42 @@ import CommercialFrame from "@/components/CommercialFrame";
 import { compactMoney, CommercialSnapshot } from "@/lib/commercial";
 import { useCommercialData } from "@/components/CommercialDataProvider";
 
-const lines = [{ key: "previousYear", label: "vs. ano anterior", color: "#f9c74f" }, { key: "margin1", label: "Margem contribuição 1", color: "#5eead4" }, { key: "margin2", label: "Margem contribuição 2", color: "#a78bfa" }, { key: "averagePrice", label: "Preço médio", color: "#fb7185" }, { key: "ticket", label: "Ticket médio", color: "#8fb1c4" }] as const;
-function chartValue(snapshot: CommercialSnapshot, key: typeof lines[number]["key"], index: number) { const point = snapshot.monthly[index]; if (key === "previousYear") return point.previousYear / 12; if (key === "margin1") return point.margin1 * 25; if (key === "margin2") return point.margin2 * 25; if (key === "averagePrice") return point.averagePrice / 4; return point.ticket / 16; }
-function HistoryChart({ snapshot }: { snapshot: CommercialSnapshot }) { const max = 1100; return <div className="history-chart"><div className="history-y-axis"><span>1.100</span><span>825</span><span>550</span><span>275</span><span>0</span></div><div className="history-grid">{snapshot.monthly.map((point, index) => <div className="history-column" key={point.month}><div className="history-plot"><i className="history-target-line" style={{ bottom: `${(chartValue(snapshot, "previousYear", index) / max) * 100}%` }} />{lines.slice(1).map((line) => <i key={line.key} className="history-line-dot" style={{ bottom: `${(chartValue(snapshot, line.key, index) / max) * 100}%`, background: line.color }} />)}<div className="history-bar" style={{ height: `${(point.value / max) * 100}%` }}><span>{point.value}</span></div></div><span className="history-month">{point.month}</span></div>)}</div><div className="history-legend">{lines.map((line, index) => <span key={line.key}><i className={index === 0 ? "legend-line" : "legend-dot"} style={{ background: index === 0 ? "transparent" : line.color, borderColor: index === 0 ? line.color : "transparent" }} />{line.label}</span>)}</div></div>; }
+const lines = [
+  { key: "previousYear", label: "Valor vs. mesmo período do ano anterior", color: "#f9c74f", dashed: true },
+  { key: "margin1", label: "Margem de contribuição 1", color: "#5eead4", dashed: false },
+  { key: "margin2", label: "Margem de contribuição 2", color: "#a78bfa", dashed: false },
+  { key: "averagePrice", label: "Preço médio", color: "#fb7185", dashed: false },
+  { key: "ticket", label: "Ticket médio", color: "#8fb1c4", dashed: false },
+] as const;
+type LineKey = typeof lines[number]["key"];
 
-export default function History() { const { snapshot } = useCommercialData(); const totalSales = snapshot.regions.reduce((sum, region) => sum + region.sales, 0); return <CommercialFrame eyebrow="Tela 3A · histórico mensal" title="Como a evolução mensal está se comportando?"><section className="history-topline"><div><span className="eyebrow">Performance mensal · 12 meses</span><strong>{compactMoney(totalSales * 1000)}</strong><small>vendas consideradas no cálculo de presença</small></div><div className="history-kpi"><TrendingUp size={15} /><span>crescimento acumulado</span><strong>+12,8%</strong></div><div className="history-kpi history-kpi--share"><span>próxima tela</span><strong>market share</strong></div></section><section className="history-panel history-panel--tv-full"><div className="history-panel-heading"><div><span className="eyebrow">Leitura mensal</span><h2>Valor vendido e linhas de rentabilidade</h2></div><span className="history-note"><CircleHelp size={13} /> linhas normalizadas para comparação</span></div><HistoryChart snapshot={snapshot} /></section></CommercialFrame>; }
+function valueOf(point: CommercialSnapshot["monthly"][number], key: LineKey) {
+  return Number(point[key] || 0);
+}
+function scaleFor(snapshot: CommercialSnapshot, key: LineKey) {
+  const values = snapshot.monthly.map(point => valueOf(point, key));
+  const min = Math.min(...values, 0);
+  const max = Math.max(...values, 1);
+  return { min, max: max === min ? min + 1 : max };
+}
+function linePoints(snapshot: CommercialSnapshot, key: LineKey) {
+  const scale = scaleFor(snapshot, key);
+  const last = Math.max(snapshot.monthly.length - 1, 1);
+  return snapshot.monthly.map((point, index) => {
+    const ratio = (valueOf(point, key) - scale.min) / (scale.max - scale.min);
+    return `${(index / last) * 100},${100 - Math.max(0, Math.min(1, ratio)) * 100}`;
+  }).join(" ");
+}
+function HistoryChart({ snapshot }: { snapshot: CommercialSnapshot }) {
+  const maxColumn = Math.max(...snapshot.monthly.map(point => Number(point.value || 0)), 1);
+  return <div className="history-chart"><div className="history-y-axis"><span>{maxColumn.toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .75).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .5).toLocaleString("pt-BR")}</span><span>{Math.round(maxColumn * .25).toLocaleString("pt-BR")}</span><span>0</span></div><div className="history-grid">{snapshot.monthly.map(point => <div className="history-column" key={point.month}><div className="history-plot"><div className="history-line-layer" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">{lines.map(line => <polyline key={line.key} points={linePoints(snapshot, line.key)} fill="none" stroke={line.color} strokeWidth={line.dashed ? "0.8" : "1.15"} strokeDasharray={line.dashed ? "3 2" : undefined} vectorEffect="non-scaling-stroke" />)}</svg></div><div className="history-bar" style={{ height: `${(Number(point.value || 0) / maxColumn) * 100}%` }}><span>{Number(point.value || 0).toLocaleString("pt-BR")}</span></div></div><span className="history-month">{point.month}</span></div>)}</div><div className="history-legend">{lines.map(line => <span key={line.key}><i className="legend-line" style={{ borderColor: line.color, borderTopStyle: line.dashed ? "dashed" : "solid" }} />{line.label}</span>)}<span><i className="legend-bar" />Vendas mensais em colunas</span></div><div className="history-note history-note--scale"><CircleHelp size={13} />As linhas têm escala própria para permitir comparar valor, margens, preço e ticket no mesmo painel; os valores originais estão na base mensal.</div></div>;
+}
+
+export default function History() {
+  const { snapshot, loading } = useCommercialData();
+  const total = snapshot.monthly.reduce((sum, point) => sum + Number(point.value || 0), 0);
+  const prior = snapshot.monthly.reduce((sum, point) => sum + Number(point.previousYear || 0), 0);
+  const growth = prior > 0 ? ((total / prior) - 1) * 100 : 0;
+  const hasData = snapshot.monthly.length > 0 && total > 0;
+  return <CommercialFrame eyebrow="Tela 3A · histórico mensal" title="Como a evolução mensal está se comportando?">{!hasData && !loading && <div className="data-empty-state">Ainda não há série mensal real para exibir.</div>}<section className="history-topline"><div><span className="eyebrow">Performance mensal · {snapshot.monthly.length || 0} meses</span><strong>{hasData ? compactMoney(total) : "—"}</strong><small>colunas = vendas mensais · linhas = indicadores comparativos</small></div><div className="history-kpi"><TrendingUp size={15} /><span>crescimento acumulado</span><strong>{hasData ? `${growth >= 0 ? "+" : ""}${growth.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—"}</strong></div><div className="history-kpi history-kpi--share"><span>base comparativa</span><strong>{hasData ? `${snapshot.monthly.length} meses` : "—"}</strong></div></section><section className="history-panel history-panel--tv-full"><div className="history-panel-heading"><div><span className="eyebrow">Leitura mensal</span><h2>Vendas em colunas e crescimento em linhas conectadas</h2></div></div>{hasData ? <HistoryChart snapshot={snapshot} /> : <div className="data-empty-state">A série mensal será exibida após a primeira carga real validada.</div>}</section></CommercialFrame>;
+}

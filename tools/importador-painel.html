@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <style>
+    :root { --azul:#123c69; --azul2:#1b5d91; --verde:#1f8a70; --fundo:#f5f7fa; --texto:#1f2937; --cinza:#64748b; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:18px; background:var(--fundo); color:var(--texto); font:13px Arial,sans-serif; }
+    h1 { font-size:19px; margin:0 0 4px; color:var(--azul); }
+    .sub { color:var(--cinza); margin-bottom:16px; }
+    .card { background:#fff; border:1px solid #dbe3ec; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 2px 8px #123c6910; }
+    .metricas { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .metrica { background:#eef4f9; border-radius:9px; padding:10px 4px; text-align:center; }
+    .metrica strong { display:block; color:var(--azul); font-size:20px; }
+    .metrica span { color:var(--cinza); font-size:11px; }
+    .barra { height:11px; border-radius:20px; background:#e3eaf1; overflow:hidden; margin:12px 0 7px; }
+    .progresso { height:100%; width:0; background:linear-gradient(90deg,var(--azul2),var(--verde)); transition:width .3s; }
+    .linha { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+    button { width:100%; border:0; border-radius:8px; padding:10px; margin-top:8px; color:#fff; background:var(--azul); font-weight:bold; cursor:pointer; }
+    button.sec { background:#e8eef4; color:var(--azul); }
+    button:disabled { opacity:.55; cursor:wait; }
+    #mensagem { color:var(--cinza); min-height:18px; margin-top:8px; }
+    .arquivo-atual { font-weight:bold; color:var(--azul); word-break:break-word; }
+    .fila { max-height:235px; overflow:auto; border-top:1px solid #e5eaf0; margin-top:10px; }
+    .item { display:flex; gap:8px; padding:8px 2px; border-bottom:1px solid #edf1f5; }
+    .ordem { min-width:22px; color:var(--cinza); text-align:right; }
+    .nome { flex:1; word-break:break-word; }
+    .status { font-size:11px; color:var(--cinza); }
+    .ok { color:var(--verde); } .next { color:var(--azul2); font-weight:bold; }
+    .rodape { font-size:11px; color:var(--cinza); line-height:1.4; }
+  </style>
+</head>
+<body>
+  <h1>Importador comercial</h1>
+  <div class="sub">Grupo ABR · arquivos da pasta configurada em <b>CONFIG!B2</b></div>
+
+  <div class="card">
+    <div class="metricas">
+      <div class="metrica"><strong id="processados">0</strong><span>processados</span></div>
+      <div class="metrica"><strong id="total">0</strong><span>arquivos na fila</span></div>
+      <div class="metrica"><strong id="percentual">0%</strong><span>progresso</span></div>
+    </div>
+    <div class="barra"><div id="barra" class="progresso"></div></div>
+    <div class="linha"><span>Próximo arquivo:</span><span id="atual" class="arquivo-atual">—</span></div>
+    <button id="iniciar" onclick="iniciar()">Criar / atualizar fila</button>
+    <button id="proximo" class="sec" onclick="proximo()">Importar próximo arquivo</button>
+    <button class="sec" onclick="atualizar()">Atualizar status</button>
+    <div id="mensagem">Aguardando ação.</div>
+  </div>
+
+  <div class="card">
+    <b>Enviar arquivos para a pasta Drive</b>
+    <div class="sub">Aceita CSV, XLS, XLSX e XLSM. Para arquivos acima de 25 MB, use o upload direto no Drive.</div>
+    <input id="arquivos" type="file" multiple accept=".csv,.xls,.xlsx,.xlsm">
+    <button class="sec" onclick="enviar()">Enviar selecionados</button>
+  </div>
+
+  <div class="card">
+    <b>Ordem de importação</b>
+    <div id="fila" class="fila"><div class="rodape">Nenhuma fila carregada.</div></div>
+  </div>
+
+  <div class="card rodape">
+    Cada lote processa um arquivo e grava o resultado imediatamente em <b>BASE_COMERCIAL</b>.<br>
+    Arquivos pequenos ou inválidos são registrados em <b>LOG_IMPORTAÇÕES</b> e não interrompem a fila.
+  </div>
+
+  <script>
+    function bloquear(valor) {
+      document.querySelectorAll('button').forEach(b => b.disabled = valor);
+    }
+    function mensagem(texto, erro) {
+      const el = document.getElementById('mensagem');
+      el.textContent = texto;
+      el.style.color = erro ? '#b42318' : '';
+    }
+    function iniciar() {
+      bloquear(true); mensagem('Lendo a pasta e ordenando os arquivos...');
+      google.script.run.withSuccessHandler(s => { render(s); bloquear(false); mensagem('Fila criada. Importe os arquivos um por vez.'); })
+        .withFailureHandler(e => { bloquear(false); mensagem(e.message || e, true); }).prepararEIniciarPeloPainel();
+    }
+    function proximo() {
+      bloquear(true); mensagem('Processando o próximo arquivo. Isso pode levar alguns minutos...');
+      google.script.run.withSuccessHandler(s => { render(s); bloquear(false); mensagem(s.concluido ? 'Fila concluída.' : 'Lote concluído.'); })
+        .withFailureHandler(e => { bloquear(false); mensagem(e.message || e, true); }).executarProximoPeloPainel();
+    }
+    function atualizar() {
+      mensagem('Atualizando status...');
+      google.script.run.withSuccessHandler(render).withFailureHandler(e => mensagem(e.message || e, true)).obterStatusImportacao();
+    }
+    function enviar() {
+      const selecionados = Array.from(document.getElementById('arquivos').files || []);
+      if (!selecionados.length) { mensagem('Selecione os arquivos antes de enviar.', true); return; }
+      bloquear(true); mensagem('Preparando arquivos para o Drive...');
+      Promise.all(selecionados.map(arquivo => new Promise((resolve, reject) => {
+        const leitor = new FileReader();
+        leitor.onload = () => resolve({ nome: arquivo.name, mimeType: arquivo.type || 'application/octet-stream', dados: String(leitor.result).split(',')[1] || '' });
+        leitor.onerror = reject;
+        leitor.readAsDataURL(arquivo);
+      }))).then(lista => {
+        google.script.run.withSuccessHandler(r => { bloquear(false); document.getElementById('arquivos').value = ''; mensagem((r.quantidade || 0) + ' arquivo(s) enviado(s). Atualize a fila para importá-los.'); })
+          .withFailureHandler(e => { bloquear(false); mensagem(e.message || e, true); }).enviarArquivosPeloPainel(lista);
+      }).catch(e => { bloquear(false); mensagem('Falha ao ler os arquivos selecionados: ' + e, true); });
+    }
+    function render(s) {
+      const total = s.total || 0, feito = s.indice || 0, pct = total ? Math.round(feito * 100 / total) : 0;
+      document.getElementById('processados').textContent = feito;
+      document.getElementById('total').textContent = total;
+      document.getElementById('percentual').textContent = pct + '%';
+      document.getElementById('barra').style.width = pct + '%';
+      document.getElementById('atual').textContent = s.atual ? s.atual.nome : (s.concluido ? 'Fila concluída' : '—');
+      const fila = document.getElementById('fila');
+      fila.innerHTML = '';
+      (s.fila || []).forEach(item => {
+        const div = document.createElement('div'); div.className = 'item';
+        const classe = item.status === 'concluído' ? 'ok' : item.status === 'próximo' ? 'next' : '';
+        div.innerHTML = '<span class="ordem">' + item.ordem + '.</span><span class="nome">' + escapeHtml(item.nome) + '</span><span class="status ' + classe + '">' + item.status + '</span>';
+        fila.appendChild(div);
+      });
+      if (!s.fila || !s.fila.length) fila.innerHTML = '<div class="rodape">Nenhuma fila carregada.</div>';
+    }
+    function escapeHtml(text) { return String(text).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+    atualizar();
+  </script>
+</body>
+</html>

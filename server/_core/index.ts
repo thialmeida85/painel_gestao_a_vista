@@ -33,7 +33,7 @@ async function startServer() {
     if (typeof filename !== "string" || !filename || typeof rowCount !== "number" || rowCount < 1 || !Array.isArray(headers)) {
       return res.status(400).json({ error: "filename, rowCount e headers são obrigatórios" });
     }
-    const required = ["data", "unidade", "equipe", "indicador", "valor"];
+    const required = ["competencia", "canal", "vendedor", "volume_kg", "valor_brl", "margin1_brl", "margin2_brl", "meta_kg"];
     const missing = required.filter((column) => !headers.includes(column));
     if (missing.length) return res.status(422).json({ error: "Colunas obrigatórias ausentes", missing });
     try {
