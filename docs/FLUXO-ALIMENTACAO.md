@@ -53,11 +53,15 @@ A primeira carga pode ser feita manualmente para validar o mapeamento. Depois, o
 
 | Fonte | Uso previsto |
 |---|---|
+| `Clientes Inativos.xlsx` | Clientes sem venda recente, cidade, UF, vendedor e região. É fonte auxiliar de reativação; não vira venda sem volume/valor e competência. |
+| `Env Estoque.xlsx` | Estoque por material, depósito, aging, quantidade e valor. É fonte operacional de estoque; não entra na soma de vendas. |
+| `Estoque Disponivel.xlsx` | Saldo disponível por família/produto/depósito. É fonte operacional de estoque; não entra na soma de vendas. |
 | `Gestão da Produção.xlsx` | Pedidos, canal, vendedor, região, cidade, peso e valor. Deve ser definido se o indicador oficial usa pedido, faturamento ou nota fiscal; o importador preserva os três quando disponíveis. |
+| `Gestão de Cotações.xlsx` | Funil de cotações, pedidos e notas fiscais, incluindo datas e tempo de conversão. Não é somada às vendas. |
 | `Resumo Comercial.csv` | Fechamento por vendedor, tipo, região, segmento, peso e valor. |
 | `MargemResumo_GABR_20261127_envio.xlsx` | Volume, receita líquida, meta, MCII/Margem de Contribuição e cortes por canal, região e vendedor. |
 | `Meta Varejo - tonelada por dia.xlsx` | Metas, lançamentos diários, ranking varejo e histórico mensal de 12 meses. |
-| `Regiões de atendimento - monitoramento de concorrencia` | Cadastro de regiões/cidades e base auxiliar de potencial; não é a fonte de vendas. |
+| `Regiões de atendimento - monitoramento de concorrencia` | Cadastro de regiões/cidades e base auxiliar de potencial; não é uma das oito planilhas comerciais da pasta e não é fonte de vendas. |
 
 ## Regras de cálculo no painel
 
@@ -70,4 +74,6 @@ A primeira carga pode ser feita manualmente para validar o mapeamento. Depois, o
 
 ## Estado atual
 
-Os arquivos reais públicos já foram identificados e baixados para a auditoria local. O snapshot demonstrativo ainda não deve ser considerado entrega final até que a primeira carga normalizada seja conferida e promovida ao Neon.
+Os oito arquivos reais públicos foram identificados e baixados para a auditoria local. O importador lê CSV/XLS/XLSX/XLSM, grava todas as linhas em `IMPORTAÇÃO_RAW` e tenta normalizar somente linhas compatíveis com o contrato comercial. Clientes inativos, estoque e cotações são preservados no bruto e rejeitados da `BASE_COMERCIAL` quando não possuem os campos mínimos, com motivo registrado em `ERROS_IMPORTAÇÃO`; isso evita transformar estoque ou funil em venda.
+
+O snapshot demonstrativo ainda não deve ser considerado entrega final até que a primeira carga normalizada seja conferida e promovida ao Neon.
