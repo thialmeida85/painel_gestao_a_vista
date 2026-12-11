@@ -1,25 +1,17 @@
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
+import { ArrowDownRight, ArrowUpRight, BarChart3, CheckCircle2, Target, TrendingUp } from "lucide-react";
+import CommercialFrame from "@/components/CommercialFrame";
+import { compactMoney, money, number, ChannelSummary } from "@/lib/commercial";
+import { useCommercialData } from "@/components/CommercialDataProvider";
 
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Workflow, Frontend Best Practices, Design Guide and Common Pitfalls
- */
+function ChannelCard({ summary }: { summary: ChannelSummary }) {
+  const wholesale = summary.channel === "Atacado";
+  const delta = summary.previousYear - 100;
+  return <article className={`channel-card ${wholesale ? "channel-card--wholesale" : "channel-card--retail"}`}><div className="channel-card__header"><div><span className="channel-label">{summary.channel}</span><h2>Resultado do canal</h2></div><span className="channel-badge">{wholesale ? "B2B" : "B2C"}</span></div><div className="channel-main-value"><span>Valor vendido</span><strong>{compactMoney(summary.value)}</strong><small>{number(summary.volume)} toneladas</small></div><div className="channel-stat-grid"><div><span>Margem 1</span><strong>{summary.margin1.toLocaleString("pt-BR")} %</strong></div><div><span>Margem 2</span><strong>{summary.margin2.toLocaleString("pt-BR")} %</strong></div><div><span>Preço médio</span><strong>{money(summary.averagePrice)}</strong></div><div><span>Ticket médio</span><strong>{money(summary.ticket)}</strong></div></div><div className="target-block"><div><span><Target size={13} /> Meta do período</span><strong>{summary.targetPercent}%</strong></div><div className="commercial-progress"><i style={{ width: `${Math.min(100, summary.targetPercent)}%` }} /></div><small>{delta >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />} {Math.abs(delta).toFixed(1).replace(".", ",")}% versus mesmo período de 2025</small></div></article>;
+}
+
 export default function Home() {
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
-
-  return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
-    </div>
-  );
+  const { snapshot: commercialSnapshot } = useCommercialData();
+  const total = commercialSnapshot.summaries.reduce((sum, item) => sum + item.value, 0);
+  const totalVolume = commercialSnapshot.summaries.reduce((sum, item) => sum + item.volume, 0);
+  return <CommercialFrame eyebrow="Tela 1 · visão executiva" title="Como o comercial está performando?"><section className="executive-topline"><div><span className="eyebrow">Consolidado da operação</span><strong>{compactMoney(total)}</strong><span>{number(totalVolume)} toneladas vendidas · {commercialSnapshot.period}</span></div><div className="executive-kpi"><span><TrendingUp size={14} /> comparação anual</span><strong>+12,8%</strong><small>crescimento sobre 2025</small></div><div className="executive-kpi executive-kpi--accent"><span><CheckCircle2 size={14} /> meta global</span><strong>100,1%</strong><small>meta consolidada atingida</small></div></section><div className="channel-grid">{commercialSnapshot.summaries.map((summary) => <ChannelCard key={summary.channel} summary={summary} />)}</div><section className="executive-lower"><div className="insight-panel"><div className="panel-title"><div><span className="eyebrow">Leitura rápida</span><h2>Varejo e atacado em uma mesma direção</h2></div><BarChart3 size={18} /></div><div className="comparison-row"><div className="comparison-label"><span>Varejo</span><small>Meta atingida</small></div><div className="comparison-bar"><i className="comparison-bar__retail" style={{ width: "94%" }} /></div><strong>94%</strong></div><div className="comparison-row"><div className="comparison-label"><span>Atacado</span><small>Meta atingida</small></div><div className="comparison-bar"><i className="comparison-bar__wholesale" style={{ width: "100%" }} /></div><strong>103%</strong></div><p className="panel-note">A operação de atacado sustenta o crescimento anual; varejo mantém margem e precisa recuperar 6 pontos de meta no fechamento.</p></div><div className="annual-panel"><span className="eyebrow">Comparação com 2025</span><div className="annual-number">+12,8<span>%</span></div><div className="annual-bars"><div><i style={{ height: "70%" }} /><span>2025</span></div><div><i style={{ height: "91%" }} /><span>2026</span></div></div><span className="annual-caption">valor vendido no acumulado</span></div></section></CommercialFrame>;
 }

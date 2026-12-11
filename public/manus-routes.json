@@ -1,0 +1,8 @@
+{
+  "routes": [
+    { "path": "/", "title": "Comercial · Visão executiva" },
+    { "path": "/ranking", "title": "Comercial · Ranking de vendedores" },
+    { "path": "/historico", "title": "Comercial · 12 meses e market share" },
+    { "path": "/admin", "title": "Comercial · Administração" }
+  ]
+}
