@@ -45,7 +45,7 @@ Campos obrigatórios para uma linha comercial: `competencia`, `canal`, `vendedor
 2. Rode o menu **Painel comercial → Importar arquivos da pasta** na planilha. O script reconhece CSV e XLSX, copia o conteúdo bruto, identifica a origem e normaliza os campos.
 3. Confira `ERROS_IMPORTAÇÃO`. Uma linha com coluna desconhecida, data inválida, valor monetário ilegível ou duplicidade não entra na base consolidada.
 4. Confira `LOG_IMPORTAÇÕES` e `BASE_COMERCIAL`. O painel só promove uma carga quando o lote está válido.
-5. O sincronizador do painel lê a aba publicada `BASE_COMERCIAL` e atualiza o snapshot no Neon. Nenhum número da interface é alterado manualmente.
+5. O sincronizador do painel lê a aba publicada `BASE_COMERCIAL` e atualiza o snapshot no Neon no início do servidor e a cada 15 minutos. Nenhum número da interface é alterado manualmente.
 
 A primeira carga pode ser feita manualmente para validar o mapeamento. Depois, o menu da planilha pode ser acionado por gatilho horário, por exemplo a cada 15 minutos. O modo TV continua apenas exibindo o último snapshot válido; se uma carga falhar, o último snapshot válido é preservado e a falha aparece no log.
 

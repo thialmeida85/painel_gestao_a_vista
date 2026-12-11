@@ -39,6 +39,49 @@ export async function getCurrentCommercialSnapshot(): Promise<CommercialSnapshot
   return result.rows[0]?.payload ?? null;
 }
 
+export async function saveCurrentCommercialSnapshot(snapshot: CommercialSnapshot) {
+  const db = getPool();
+  if (!db) throw new Error("DATABASE_URL não está configurado.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    await client.query("update commercial_snapshots set is_current = false where is_current = true");
+    const result = await client.query<{ id: string }>(
+      `insert into commercial_snapshots (payload, is_current, captured_at, period_label, source)
+       values ($1::jsonb, true, now(), $2, 'spreadsheet')
+       returning id`,
+      [JSON.stringify(snapshot), snapshot.period],
+    );
+    const snapshotId = result.rows[0]?.id;
+    if (!snapshotId) throw new Error("O snapshot comercial não retornou um identificador.");
+    await client.query(
+      `insert into commercial_sellers
+       (snapshot_id, name, region, channel, seller_type, volume, value, average_price, target_percent)
+       select $1, seller->>'name', seller->>'region', seller->>'channel', seller->>'sellerType',
+              (seller->>'volume')::numeric, (seller->>'value')::numeric,
+              (seller->>'averagePrice')::numeric, (seller->>'targetPercent')::numeric
+         from jsonb_array_elements($2::jsonb) as seller`,
+      [snapshotId, JSON.stringify(snapshot.sellers)],
+    );
+    await client.query(
+      `insert into commercial_regions
+       (snapshot_id, region, sales, potential, share, cities)
+       select $1, region->>'region', (region->>'sales')::numeric,
+              (region->>'potential')::numeric, (region->>'share')::numeric,
+              (region->>'cities')::integer
+         from jsonb_array_elements($2::jsonb) as region`,
+      [snapshotId, JSON.stringify(snapshot.regions)],
+    );
+    await client.query("commit");
+    return snapshotId;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function recordCommercialImport(input: {
   filename: string;
   rowCount: number;

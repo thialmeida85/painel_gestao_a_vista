@@ -7,8 +7,25 @@ import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
-import { getDashboardSnapshot, recordImport } from "../dashboard";
-import { checkCommercialDatabase, getCurrentCommercialSnapshot, listCommercialImports, recordCommercialImport } from "../commercialDb";
+import { checkCommercialDatabase, getCurrentCommercialSnapshot, listCommercialImports, recordCommercialImport, saveCurrentCommercialSnapshot } from "../commercialDb";
+import { createCommercialDemoSnapshot } from "../commercialDemo";
+import { buildCommercialSnapshot, fetchCommercialRows } from "../commercialSync";
+
+const COMMERCIAL_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+let commercialSyncInProgress = false;
+
+async function syncCommercialSnapshot() {
+  if (commercialSyncInProgress) return null;
+  commercialSyncInProgress = true;
+  try {
+    const snapshot = buildCommercialSnapshot(await fetchCommercialRows());
+    const id = await saveCurrentCommercialSnapshot(snapshot);
+    console.log(`[Commercial Sync] Snapshot ${id} atualizado com ${snapshot.sellers.length} vendedores.`);
+    return { synced: true, snapshotId: id, rows: snapshot.sellers.length, updatedAt: snapshot.updatedAt };
+  } finally {
+    commercialSyncInProgress = false;
+  }
+}
 
 async function startServer() {
   const app = express();
@@ -17,14 +34,23 @@ async function startServer() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", async (_req, res) => res.json({ status: "ok", service: "painelgestao", database: await checkCommercialDatabase() }));
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
-  app.get("/api/dashboard", (_req, res) => res.json(getDashboardSnapshot()));
   app.get("/api/commercial", async (_req, res) => {
     try {
       const snapshot = await getCurrentCommercialSnapshot();
-      return res.json({ snapshot, source: snapshot ? "neon" : "local" });
+      return res.json({ snapshot: snapshot ?? createCommercialDemoSnapshot(), source: snapshot ? "neon" : "demo" });
     } catch (error) {
       console.error("[Commercial API] Failed to read snapshot:", error);
       return res.status(503).json({ error: "Não foi possível ler o snapshot comercial" });
+    }
+  });
+  app.post("/api/commercial/sync", async (_req, res) => {
+    try {
+      const result = await syncCommercialSnapshot();
+      if (!result) return res.status(409).json({ error: "Uma sincronização comercial já está em andamento" });
+      return res.json(result);
+    } catch (error) {
+      console.error("[Commercial Sync] Failed to sync spreadsheet:", error);
+      return res.status(503).json({ error: "Não foi possível sincronizar a planilha comercial" });
     }
   });
   app.get("/api/imports", async (_req, res) => res.json(await listCommercialImports()));
@@ -38,7 +64,7 @@ async function startServer() {
     if (missing.length) return res.status(422).json({ error: "Colunas obrigatórias ausentes", missing });
     try {
       const persisted = await recordCommercialImport({ filename, rowCount, headers });
-      return res.status(201).json({ filename, ...recordImport(rowCount), persisted });
+      return res.status(201).json({ filename, accepted: rowCount, rejected: 0, persisted });
     } catch (error) {
       console.error("[Commercial API] Failed to persist import:", error);
       return res.status(503).json({ error: "A importação foi validada, mas não pôde ser persistida no Neon" });
@@ -50,7 +76,14 @@ async function startServer() {
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
   server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
-  server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`Server listening on port ${port}`);
+    void syncCommercialSnapshot().catch(error => console.error("[Commercial Sync] Failed to sync spreadsheet:", error));
+    const timer = setInterval(() => {
+      void syncCommercialSnapshot().catch(error => console.error("[Commercial Sync] Failed to sync spreadsheet:", error));
+    }, COMMERCIAL_SYNC_INTERVAL_MS);
+    timer.unref();
+  });
 }
 
 startServer().catch(error => { console.error(error); process.exit(1); });
