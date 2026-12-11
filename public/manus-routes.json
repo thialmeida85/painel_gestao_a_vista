@@ -1,8 +1,10 @@
 {
   "routes": [
     { "path": "/", "title": "Comercial · Visão executiva" },
-    { "path": "/ranking", "title": "Comercial · Ranking de vendedores" },
-    { "path": "/historico", "title": "Comercial · 12 meses e market share" },
+    { "path": "/ranking", "title": "Comercial · Equipe interna e varejo" },
+    { "path": "/ranking/representantes", "title": "Comercial · Representantes" },
+    { "path": "/historico", "title": "Comercial · Histórico mensal" },
+    { "path": "/historico/share", "title": "Comercial · Market share regional" },
     { "path": "/admin", "title": "Comercial · Administração" }
   ]
 }

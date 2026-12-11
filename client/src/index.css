@@ -304,3 +304,27 @@ html[data-theme="light"] .dropzone-icon { color:var(--abr-blue); background:rgba
 html[data-theme="light"] .primary-button { color:#fff; background:var(--abr-blue); }
 html[data-theme="light"] .primary-button:not(:disabled):hover { background:#30478f; }
 @media (max-width:780px) { .brand-logo { width:36px; height:36px; } }
+
+/* TV kiosk mode */
+.tv-progress-bar { max-width:1440px; margin:0 auto; padding:10px 0 0; }
+.tv-progress-meta { display:flex; justify-content:space-between; gap:16px; color:var(--slate-500); font-size:9px; text-transform:uppercase; letter-spacing:.11em; }
+.tv-progress-meta strong { color:var(--abr-orange); font-weight:800; }
+.tv-progress-track { height:3px; margin-top:7px; overflow:hidden; border-radius:999px; background:rgba(145,178,195,.14); }
+.tv-progress-track i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--abr-orange),var(--abr-pale)); transition:width 1s linear; }
+.tv-next,.fullscreen-toggle { min-width:27px; height:27px; padding:0 6px; display:grid; place-items:center; color:var(--slate-400); background:transparent; border:1px solid var(--line); border-radius:6px; cursor:pointer; font-size:9px; }
+.tv-next:hover,.fullscreen-toggle:hover { color:var(--abr-orange); border-color:rgba(241,136,0,.45); }
+html:fullscreen .commercial-shell { padding-left:56px; padding-right:56px; }
+html:fullscreen .commercial-footer { padding-bottom:12px; }
+html[data-theme="light"] .tv-progress-meta { color:#6d7890; }
+html[data-theme="light"] .tv-progress-track { background:#dfe5ef; }
+html[data-theme="light"] .tv-next,html[data-theme="light"] .fullscreen-toggle { color:var(--abr-blue); }
+@media (max-width:780px) { .tv-progress-meta { font-size:8px; } .tv-progress-bar { padding-top:7px; } html:fullscreen .commercial-shell { padding-left:18px; padding-right:18px; } }
+
+.tv-next + .theme-toggle { margin-left:0; }
+.commercial-shell { animation: tv-slide-in .42s ease both; }
+.ranking-block--tv-full .seller-list { overflow:visible; }
+.ranking-block--tv-full { min-height:330px; }
+.history-panel--tv-full { min-height:440px; }
+.market-panel--tv-full { min-height:450px; }
+html:fullscreen,html:fullscreen body { overflow:hidden; }
+@keyframes tv-slide-in { from { opacity:0; transform:translateX(22px); } to { opacity:1; transform:translateX(0); } }
