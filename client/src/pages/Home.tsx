@@ -25,7 +25,7 @@ export default function Home() {
   const annualMax = Math.max(total, priorValue, 1);
   const target = total > 0 ? snapshot.summaries.reduce((sum, item) => sum + item.targetPercent * item.value, 0) / total : 0;
   const hasData = snapshot.summaries.length > 0 && total > 0;
-  return <CommercialFrame eyebrow="Tela 1 · visão executiva" title="Como o comercial está performando?">
+  return <CommercialFrame eyebrow="Tela 1 · visão executiva" title="Performance comercial">
     {!hasData && !loading && <div className="data-empty-state">Nenhum snapshot comercial real está disponível. A TV não exibirá números demonstrativos.</div>}
     <section className="executive-topline"><div><span className="eyebrow">Consolidado da operação</span><strong>{hasData ? compactMoney(total) : "—"}</strong><span>{hasData ? `${number(totalVolume)} toneladas vendidas · ${snapshot.period}` : "Aguardando carga validada no Neon"}</span></div><div className="executive-kpi"><span><TrendingUp size={14} /> comparação anual</span><strong>{hasData ? `${annualDelta >= 0 ? "+" : ""}${annualDelta.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—"}</strong><small>calculado a partir do mesmo período</small></div><div className="executive-kpi executive-kpi--accent"><span><CheckCircle2 size={14} /> meta global</span><strong>{hasData ? percent(target) : "—"}</strong><small>ponderada pelo valor dos canais</small></div></section>
     <div className="channel-grid">{snapshot.summaries.map((summary) => <ChannelCard key={summary.channel} summary={summary} />)}</div>
