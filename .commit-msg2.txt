@@ -1,6 +1,0 @@
-Fix History chart (single SVG lines over bars) and TV KPI/font fine-tuning; add commercial data clear script
-
-Grafico Tela 3A: um unico SVG sobre as barras ligando os pontos de cada indicador mes a mes (path continuo + dots por ponto), em vez de um SVG por coluna com a serie inteira espremida que gerava os rabiscos. Eixo Y em formato compacto (R$ ... mi/mil) e rotulos por barra removidos.
-Fontes/KPIs (ajuste fino da imagem): .history-kpi vira flex column (rotulo acima do valor, sem grid 20px que sobrepunha 'base comparativa'/'12 meses' com fonte 2x), topline 1.5fr/.95fr/.95fr, eixo com largura/espaco reservados no palco TV.
-Limpeza: scripts/clear-commercial-data.mjs (--dry-run/--confirm-clear) trunca commercial_* preservando users/app_settings; executado em producao (sellers 2176->0, snapshots 34->0, imports 8->0).
-Validado: tsc limpo, 13/13 testes, vite build ok.
