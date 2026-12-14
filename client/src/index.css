@@ -132,6 +132,12 @@ h2 { font:600 17px/1.15 "Space Grotesk",sans-serif; letter-spacing:-.025em; marg
 .seller-target strong { color:var(--teal); font:700 11px "Space Grotesk",sans-serif; }
 .seller-target span { flex:1; height:5px; }
 .seller-target i { display:block; height:100%; background:var(--teal); border-radius:inherit; }
+/* Ranking largo (10 colunas): fonte maior sem aumentar a altura da linha. */
+.seller-head--wide,.seller-row--wide { grid-template-columns:34px minmax(190px,1.55fr) .72fr .95fr .72fr .95fr .82fr .68fr .78fr .78fr; gap:10px; }
+.seller-row--wide { min-height:55px; padding:8px 9px; font-size:12.5px; line-height:1.12; }
+.seller-row--wide .seller-name strong { font-size:13px; line-height:1.12; }
+.seller-row--wide .seller-name span { font-size:10.5px; line-height:1.12; margin-top:2px; }
+.seller-head--wide { font-size:10.5px; padding:8px 9px; }
 .ranking-block--scroll .seller-list { max-height:130px; overflow:hidden; animation:slow-scroll 16s ease-in-out infinite alternate; }
 .ranking-block--scroll .ranking-block__heading svg { color:var(--teal); }
 .scroll-hint { display:flex; align-items:center; gap:5px; color:var(--slate-500); border-top:1px solid var(--line); padding-top:10px; margin-top:4px; font-size:9px; }
@@ -377,7 +383,12 @@ html:fullscreen,html:fullscreen body { overflow:hidden; }
 .tv-stage-scale .commercial-shell > .data-empty-state { margin-bottom:13px; }
 .tv-stage-scale { --tv-inner-width:1808px; }
 .tv-stage-scale .seller-head,.tv-stage-scale .seller-row { grid-template-columns:42px minmax(320px,2.2fr) .9fr 1.1fr 1fr .9fr; gap:16px; }
+.tv-stage-scale .seller-head--wide,.tv-stage-scale .seller-row--wide { grid-template-columns:44px minmax(280px,1.5fr) .78fr 1fr .78fr 1fr .85fr .7fr .8fr .8fr; gap:12px; }
 .tv-stage-scale .seller-row { min-height:64px; font-size:13px; padding:11px 12px; }
+.tv-stage-scale .seller-row--wide { min-height:64px; padding:11px 12px; font-size:15.5px; line-height:1.12; }
+.tv-stage-scale .seller-row--wide .seller-name strong { font-size:16px; }
+.tv-stage-scale .seller-row--wide .seller-name span { font-size:12px; margin-top:2px; }
+.tv-stage-scale .seller-head--wide { font-size:12px; padding:11px 12px; }
 .tv-stage-scale .seller-name strong { font-size:14px; }
 .tv-stage-scale .seller-name span { font-size:11px; }
 .tv-stage-scale .seller-head { font-size:11px; padding:11px 12px; }

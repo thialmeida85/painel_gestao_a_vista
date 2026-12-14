@@ -135,6 +135,125 @@ export async function saveTvSettings(input: unknown, counts: { internal?: number
   return settings;
 }
 
+export type CommercialFactRow = {
+  dedupKey: string;
+  competencia: string;
+  dataVenda: string | null;
+  canal: string;
+  tipoVendedor: string;
+  vendedor: string;
+  regiao: string | null;
+  cidade: string | null;
+  cliente: string | null;
+  volumeKg: number | null;
+  valorBrl: number | null;
+  margin1Brl: number | null;
+  margin2Brl: number | null;
+  metaKg: number | null;
+  metaBrl: number | null;
+  fonteTipo: string;
+  fonteArquivo: string;
+  fonteAba: string | null;
+  fonteLinha: number | null;
+  payload?: Record<string, unknown>;
+};
+
+const FACTS_DDL = `
+create table if not exists commercial_facts (
+  dedup_key text primary key,
+  competencia text not null,
+  data_venda date,
+  canal text not null,
+  tipo_vendedor text not null default 'Interno',
+  vendedor text not null,
+  regiao text,
+  cidade text,
+  cliente text,
+  volume_kg numeric,
+  valor_brl numeric,
+  margin1_brl numeric,
+  margin2_brl numeric,
+  meta_kg numeric,
+  meta_brl numeric,
+  fonte_tipo text not null,
+  fonte_arquivo text not null,
+  fonte_aba text,
+  fonte_linha integer,
+  payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists commercial_facts_competencia_idx on commercial_facts (competencia);
+create index if not exists commercial_facts_seller_idx on commercial_facts (canal, vendedor);
+`;
+
+/** Upsert idempotente: reenviar o mesmo arquivo atualiza a linha, nunca duplica. */
+export async function upsertCommercialFacts(rows: CommercialFactRow[]) {
+  const db = getPool();
+  if (!db) throw new Error("DATABASE_URL não está configurado.");
+  if (!rows.length) return { inserted: 0, updated: 0 };
+  await db.query(FACTS_DDL);
+  const client = await db.connect();
+  let inserted = 0;
+  let updated = 0;
+  try {
+    await client.query("begin");
+    for (let i = 0; i < rows.length; i += 200) {
+      const chunk = rows.slice(i, i + 200);
+      const values: unknown[] = [];
+      const tuples = chunk.map((r, j) => {
+        const b = j * 20;
+        values.push(
+          r.dedupKey, r.competencia, r.dataVenda, r.canal, r.tipoVendedor, r.vendedor,
+          r.regiao, r.cidade, r.cliente, r.volumeKg, r.valorBrl, r.margin1Brl, r.margin2Brl,
+          r.metaKg, r.metaBrl, r.fonteTipo, r.fonteArquivo, r.fonteAba, r.fonteLinha,
+          JSON.stringify(r.payload ?? {}),
+        );
+        return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11},$${b + 12},$${b + 13},$${b + 14},$${b + 15},$${b + 16},$${b + 17},$${b + 18},$${b + 19},$${b + 20}::jsonb)`;
+      });
+      const res = await client.query(
+        `insert into commercial_facts (dedup_key, competencia, data_venda, canal, tipo_vendedor, vendedor, regiao, cidade, cliente, volume_kg, valor_brl, margin1_brl, margin2_brl, meta_kg, meta_brl, fonte_tipo, fonte_arquivo, fonte_aba, fonte_linha, payload)
+         values ${tuples.join(",")}
+         on conflict (dedup_key) do update set
+           competencia = excluded.competencia, data_venda = excluded.data_venda, canal = excluded.canal,
+           tipo_vendedor = excluded.tipo_vendedor, vendedor = excluded.vendedor, regiao = excluded.regiao,
+           cidade = excluded.cidade, cliente = excluded.cliente, volume_kg = excluded.volume_kg,
+           valor_brl = excluded.valor_brl, margin1_brl = excluded.margin1_brl, margin2_brl = excluded.margin2_brl,
+           meta_kg = excluded.meta_kg, meta_brl = excluded.meta_brl, fonte_tipo = excluded.fonte_tipo,
+           fonte_arquivo = excluded.fonte_arquivo, fonte_aba = excluded.fonte_aba, fonte_linha = excluded.fonte_linha,
+           payload = excluded.payload, updated_at = now()
+         returning (xmax = 0) as inserted`,
+        values,
+      );
+      inserted += res.rows.filter((x: { inserted: boolean }) => x.inserted).length;
+      updated += res.rows.length - res.rows.filter((x: { inserted: boolean }) => x.inserted).length;
+    }
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+  return { inserted, updated };
+}
+
+export async function listCommercialFactsAsRows(): Promise<Record<string, string>[]> {
+  const db = getPool();
+  if (!db) return [];
+  await db.query(FACTS_DDL);
+  const result = await db.query(
+    `select competencia, coalesce(data_venda::text, '') as data_venda, canal, tipo_vendedor, vendedor,
+            coalesce(regiao, '') as regiao, coalesce(cidade, '') as cidade, coalesce(cliente, '') as cliente,
+            coalesce(volume_kg::text, '') as volume_kg, coalesce(valor_brl::text, '') as valor_brl,
+            coalesce(margin1_brl::text, '') as margin1_brl, coalesce(margin2_brl::text, '') as margin2_brl,
+            coalesce(meta_kg::text, '') as meta_kg, coalesce(meta_brl::text, '') as meta_brl,
+            fonte_tipo
+     from commercial_facts where fonte_tipo in ('sale','base','margin','target') order by competencia, canal, vendedor`,
+  );
+  return result.rows as Record<string, string>[];
+}
+
 export async function listCommercialImports(limit = 20) {
   const db = getPool();
   if (!db) return [];

@@ -15,10 +15,15 @@ A lightweight “memory bank” that records architecture decisions, conventions
 | `techContext.md` | Stack versions, tooling, build/test commands |
 | `progress.md` | Changelog / status |
 
-## Quick Commands
-- Edit a file: `editor -path <file> -new_text "<text>"`
-- Add a new file: `editor -path <file> -insert_line <n> -new_text "<text>"` (omit `old_text` to create)
-- Verify layout: `cd memory-bank && ls -la`
+## Quick Commands (PowerShell, Windows)
+- List this folder: `Get-ChildItem -LiteralPath 'C:\Dev\painel_comercial_tv\memory-bank'`
+- Read a file: use the read tool on its absolute path (e.g. `C:\Dev\painel_comercial_tv\memory-bank\activeContext.md`)
+- Update a file: edit the absolute path in place, then re-read the file to verify the change
+
+## Maintenance rules
+- Read all files in this folder at the start of a session before changing code.
+- After a significant change: update `activeContext.md` (current state) and `progress.md` (what was done); update `systemPatterns.md` only when a reusable pattern changes.
+- Keep entries factual — verify against source (`server/_core/index.ts`, `server/routers.ts`, `client/src/App.tsx`, `package.json`) instead of copying claims forward.
 
 ---
 

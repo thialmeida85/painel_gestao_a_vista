@@ -112,16 +112,28 @@ export default function Admin() {
   };
 
   const handleImport = async () => {
-    if (!fileName || missingColumns.length > 0 || rowCount === 0) return;
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    const file = input?.files?.[0];
+    if (!file) { setFeedback({ type: "error", text: "Selecione um arquivo (.csv ou .xlsx) para importar." }); return; }
     setIsLoading(true);
     try {
-      const response = await fetch("/api/imports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename: fileName, rowCount, headers }) });
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch("/api/imports/upload", { method: "POST", body: form });
       if (!response.ok) throw new Error("Falha na API");
+      const result = (await response.json()) as { accepted?: number; rejected?: number; profiles?: string[] };
+      const accepted = result.accepted ?? 0;
+      const rejected = result.rejected ?? 0;
       const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(new Date());
-      setLogs((current) => [{ id: Date.now(), filename: fileName, received: rowCount, accepted: rowCount, rejected: 0, time, status: "ok" }, ...current]);
-      setFeedback({ type: "success", text: `${rowCount} registros recebidos como pré-validação. A promoção para o painel ocorre pela BASE_COMERCIAL da planilha Google.` });
+      setLogs((current) => [{ id: Date.now(), filename: file.name, received: accepted + rejected, accepted, rejected, time, status: rejected ? "warning" : "ok" }, ...current]);
+      setFeedback({
+        type: accepted > 0 ? "success" : "error",
+        text: accepted > 0
+          ? `${accepted} linha(s) importada(s) e gravada(s) no banco${result.profiles?.length ? ` (${result.profiles.join(", ")})` : ""}. Reenviar o mesmo arquivo atualiza sem duplicar.`
+          : "Nenhuma linha válida foi encontrada neste arquivo. Verifique o formato (Produção, MargemResumo, Metas ou BASE_COMERCIAL).",
+      });
     } catch {
-      setFeedback({ type: "error", text: "A API de ingestão não respondeu. O arquivo não foi promovido." });
+      setFeedback({ type: "error", text: "A API de ingestão não respondeu. O arquivo não foi importado." });
     } finally {
       setIsLoading(false);
     }

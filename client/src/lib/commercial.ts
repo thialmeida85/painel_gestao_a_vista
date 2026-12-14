@@ -18,9 +18,24 @@ export type Seller = {
   region: string;
   channel: Channel;
   sellerType: SellerType;
+  /** Volume (t) e valor (R$) de janeiro até a data de referência (YTD). `volume`/`value` legados = mesmos valores. */
   volume: number;
   value: number;
+  ytdVolume?: number;
+  ytdValue?: number;
+  /** Volume (t) e valor (R$) do dia 1º do mês corrente até a data de referência (MTD). */
+  mtdVolume?: number;
+  mtdValue?: number;
+  /** MCII (margem de contribuição 2) YTD em % da receita; null quando a fonte não traz margem. */
+  margin2Percent?: number | null;
+  margin2MonthPercent?: number | null;
+  /** Preço médio YTD (R$/t). */
   averagePrice: number;
+  /** % da meta do ano (YTD realizado / soma das metas mensais de jan até o mês corrente); null sem meta anual. */
+  yearTargetPercent?: number | null;
+  /** % da meta do mês corrente; null sem meta no mês. */
+  monthTargetPercent?: number | null;
+  /** Legado: % da meta do ano quando existe; senão a do mês. */
   targetPercent: number | null;
 };
 

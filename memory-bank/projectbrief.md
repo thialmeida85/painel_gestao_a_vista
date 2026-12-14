@@ -9,14 +9,14 @@
 - Parse CSV → normalize channels (`varejo`/`atacado`), seller types, regions.
 - Build `CommercialSnapshot` (updatedAt, period, summaries, sellers, monthly, regions).
 - Persist snapshots in Neon DB tables: `commercial_snapshots`, `commercial_sellers`, `commercial_regions`.
-- Sync every 15 min (`COMMERCIAL_SYNC_INTERVAL_MS = 900000 ms`); manual `/api/commercial/sync` also supported.
+- Sync every 15 min (`COMMERCIAL_SYNC_INTERVAL_MS = 15 * 60 * 1000` ms); manual `/api/commercial/sync` also supported.
 - Fall back to `createCommercialDemoSnapshot()` when no real sheet data.
-- Expose via `/api/commercial`, `/api/commercial/sync`, `/api/imports`, `/api/health`.
+- Expose via `/api/health`, `/api/commercial`, `/api/commercial/sync`, `/api/tv-settings`, `/api/imports`, `/api/imports/upload`, `/api/trpc`.
 
 **Tech Stack**
 - Frontend: React 19, Vite 7, Tailwind CSS 4, Radix UI components, framer‑motion, sonner Toaster, wouter routing.
 - Backend: Express 4.22, tRPC (v11) + `@trpc/client`, JWT via `jose`, cookie de sessão local (`painelgestao_session`, httpOnly; Secure+SameSite=None em produção, Lax em dev).
-- Database: Drizzle ORM + pg (PostgreSQL/Neon); schema in `drizzle/schema.ts` (users table, userRole enum).
+- Database: Drizzle ORM + pg (PostgreSQL/Neon); Drizzle schema in `drizzle/schema.ts` covers only `users`/`user_role`; commercial tables are managed by raw SQL in `server/commercialDb.ts`.
 - Utilities: superjson serialization, zod validation, date-fns, pnpm 10.
 
 **Build / Run**

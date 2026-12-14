@@ -10,6 +10,7 @@
 - **Pending**:
   - Confirmar variáveis equivalentes no Render.
   - Validar com Node portátil: `pnpm check`, `pnpm test`, `pnpm build`, `pnpm dev`.
-- **Next steps**: inicializar git, push para remoto, rodar `pnpm dev`.
+- **Next steps**: push para remoto, rodar `pnpm dev` (git já inicializado; HEAD `8229a2d`, working tree com mudanças não commitadas em `client/src/*`, `server/*`, `package.json`).
+- **2026-12-14 (audit)**: conferido o Memory Bank contra o código — corrigidas rotas `:page` ausentes, endpoints `/api/tv-settings` e `/api/imports/upload`, descrição do `POST /api/imports`, mount tRPC (somente `/api/trpc`), loop de sync (intervalo de 15 min, não para após a primeira execução), snippet de middleware, versão do React Query (`^5.90.2`) e remoção da menção ao ESLint. Não verificado em runtime: `pnpm check`/`test`/`build`/`dev` (shell indisponível nesta sessão).
 
 ---
