@@ -42,8 +42,8 @@ Campos obrigatórios para uma linha comercial: `competencia`, `canal`, `vendedor
 ## Como alimentar no dia a dia
 
 1. Salve ou receba os arquivos comerciais na pasta do Drive configurada em `CONFIG`.
-2. Rode o menu **Painel comercial → Importar arquivos da pasta** na planilha. O script reconhece CSV e XLSX, copia o conteúdo bruto, identifica a origem e normaliza os campos.
-3. Confira `ERROS_IMPORTAÇÃO`. Uma linha com coluna desconhecida, data inválida, valor monetário ilegível ou duplicidade não entra na base consolidada.
+2. Rode o menu **Painel comercial → Importar arquivos da pasta** na planilha. O script reconhece **CSV, TXT, XLS, XLSX, XLSM, XLSB e ODS**, copia o conteúdo bruto, identifica a origem e normaliza os campos. Qualquer aba com **vendedor + volume/peso + valor/receita/faturamento** é aceita (cabeçalho em qualquer uma das 10 primeiras linhas; competência por coluna de mês/data, data da venda ou nome do arquivo, ex.: `relatorio-2026-11.xlsx`).
+3. Confira `ERROS_IMPORTAÇÃO` (`cabecalho_nao_reconhecido`, `competencia_invalida`, `canal_nao_reconhecido`, `vendedor_ausente`, `volume_e_valor_ausentes`). Uma linha com coluna desconhecida, data inválida, valor monetário ilegível ou duplicidade não entra na base consolidada.
 4. Confira `LOG_IMPORTAÇÕES` e `BASE_COMERCIAL`. O painel só promove uma carga quando o lote está válido.
 5. O sincronizador do painel lê a aba publicada `BASE_COMERCIAL` e atualiza o snapshot no Neon no início do servidor e a cada 15 minutos. Nenhum número da interface é alterado manualmente.
 

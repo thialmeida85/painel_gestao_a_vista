@@ -42,6 +42,17 @@ const CABECALHO_ERROS = ['arquivo', 'aba', 'linha', 'motivo'];
 const CABECALHO_LOG = ['data_hora', 'arquivo', 'status', 'linhas_aceitas', 'linhas_rejeitadas', 'detalhes', 'id_execucao'];
 const ARQUIVO_INVALIDO_KB = 8;
 
+// Aliases genericos (espelhar em server/spreadsheetImport.ts e
+// client/src/lib/spreadsheetPreview.ts). "Ler tudo" = qualquer aba com
+// vendedor + volume/peso + valor/receita/faturamento, em qualquer linha
+// de cabecalho ate a 10a.
+const VENDEDOR_ALIASES = ['vendedor', 'representante', 'consultor', 'colaborador', 'nome do vendedor'];
+const VOLUME_ALIASES = ['volume kg', 'peso total', 'peso', 'volume', 'kg', 'quantidade kg', 'peso liquido', 'peso bruto', 'estoque disponivel kg', 'estoque disponivel'];
+const VALOR_ALIASES = ['valor brl', 'valor total', 'valor', 'receita liquida', 'receita', 'faturamento', 'valor venda', 'total venda', 'receita liquida real', 'rl real'];
+const CANAL_ALIASES = ['canal', 'mercado', 'canal de venda', 'tipo'];
+const COMPETENCIA_ALIASES = ['competencia', 'mes', 'mes referencia', 'periodo', 'data base', 'referencia'];
+const DATA_ALIASES = ['data venda', 'data documento pedido', 'data nf', 'data nota fiscal', 'data cotacao', 'datacotacao', 'data emissao', 'emissao'];
+
 function onOpen() {
   instalarMenu();
 }
@@ -121,7 +132,7 @@ function enviarArquivosPeloPainel(arquivos) {
   const pasta = DriveApp.getFolderById(pastaId);
   const enviados = [];
   arquivos.forEach(item => {
-    if (!/\.(csv|xlsx?|xlsm)$/i.test(item.nome || '')) throw new Error(`Formato não aceito: ${item.nome}`);
+    if (!/\.(csv|txt|xlsx?|xlsm|xlsb|ods)$/i.test(item.nome || '')) throw new Error(`Formato não aceito: ${item.nome}`);
     const bytes = Utilities.base64Decode(String(item.dados || ''));
     if (bytes.length > 25 * 1024 * 1024) throw new Error(`${item.nome} excede o limite de 25 MB do upload pelo painel. Coloque esse arquivo diretamente no Drive.`);
     const existentes = pasta.getFilesByName(item.nome);
@@ -167,7 +178,7 @@ function iniciarImportacaoSemAlerta_() {
   while (arquivos.hasNext()) {
     const arquivo = arquivos.next();
     const nome = arquivo.getName();
-    if (!/\.(csv|xlsx?|xlsm)$/i.test(nome)) continue;
+    if (!/\.(csv|txt|xlsx?|xlsm|xlsb|ods)$/i.test(nome)) continue;
     fila.push({
       id: arquivo.getId(),
       nome,
@@ -307,12 +318,28 @@ function importarProximoLoteSemAlerta_() {
   importarProximoLote_(false);
 }
 
+function detectarDelimitador_(texto) {
+  const primeira = String(texto || '').replace(/^\uFEFF/, '').split(/\r?\n/)[0] || '';
+  let melhor = ',';
+  let maior = -1;
+  [';', ',', '\t', '|'].forEach(d => {
+    const n = primeira.split(d).length - 1;
+    if (n > maior) { maior = n; melhor = d; }
+  });
+  return melhor;
+}
+
 function lerArquivo_(arquivo) {
   const nome = arquivo.getName().toLowerCase();
-  if (nome.endsWith('.csv')) {
+  if (nome.endsWith('.csv') || nome.endsWith('.txt')) {
     const texto = arquivo.getBlob().getDataAsString('UTF-8');
-    const linhas = Utilities.parseCsv(texto, texto.indexOf(';') >= 0 ? ';' : ',');
-    return [{ sheetName: 'CSV', headers: linhas[0] || [], rows: linhas.slice(1) }];
+    let linhas;
+    try {
+      linhas = Utilities.parseCsv(texto, detectarDelimitador_(texto));
+    } catch (e) {
+      linhas = texto.split(/\r?\n/).filter(l => l.trim()).map(l => l.split(detectarDelimitador_(texto)).map(c => c.trim()));
+    }
+    return [{ sheetName: 'CSV', matrix: linhas }];
   }
 
   // Requer o serviço avançado Google Drive API habilitado.
@@ -320,26 +347,77 @@ function lerArquivo_(arquivo) {
   try {
     convertido = Drive.Files.insert({ title: arquivo.getName(), mimeType: MimeType.GOOGLE_SHEETS }, arquivo.getBlob());
     const temporaria = SpreadsheetApp.openById(convertido.id);
-    return temporaria.getSheets().map(sheet => {
-      const valores = sheet.getDataRange().getDisplayValues();
-      return { sheetName: sheet.getName(), headers: valores[0] || [], rows: valores.slice(1) };
-    });
+    return temporaria.getSheets().map(sheet => ({ sheetName: sheet.getName(), matrix: sheet.getDataRange().getValues() }));
   } finally {
     if (convertido && convertido.id) DriveApp.getFileById(convertido.id).setTrashed(true);
   }
 }
 
+function cabecalhoBase_(matrix) {
+  const limite = Math.min(matrix.length, 10);
+  for (let i = 0; i < limite; i += 1) {
+    const headers = matrix[i];
+    if (colunaIndice_(headers, VENDEDOR_ALIASES) >= 0 &&
+        colunaIndice_(headers, VOLUME_ALIASES) >= 0 &&
+        colunaIndice_(headers, VALOR_ALIASES) >= 0) return i;
+  }
+  return -1;
+}
+
+function colunaIndice_(headers, aliases) {
+  const canonicos = headers.map(h => canon_(h));
+  const wanted = aliases.map(a => canon_(a));
+  let idx = canonicos.findIndex(h => wanted.includes(h));
+  if (idx >= 0) return idx;
+  for (const w of wanted) {
+    idx = canonicos.findIndex(ch => ch.length > 0 && (ch.includes(w) || w.includes(ch)));
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function competenciaDoNome_(nome) {
+  const s = String(nome || '');
+  let m = s.match(/(20\d{2})[-_](0?[1-9]|1[0-2])(?:[-_](?:0[1-9]|[12]\d|3[01]))?(?!\d)/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}`;
+  m = s.match(/(20\d{2})(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)/);
+  if (m) return `${m[1]}-${m[2]}`;
+  m = s.match(/\b(0?[1-9]|1[0-2])[-_](20\d{2})\b/);
+  if (m) return `${m[2]}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+
+function competenciaDe_(valor) {
+  if (valor instanceof Date && !isNaN(valor.getTime())) return Utilities.formatDate(valor, Session.getScriptTimeZone(), 'yyyy-MM');
+  const s = String(valor || '').trim();
+  const ymd = s.match(/^(20\d{2})[-/.](0?[1-9]|1[0-2])(?:[-/.]\d{1,2})?$/);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, '0')}`;
+  const mdy = s.match(/^(0?[1-9]|1[0-2])[-/.](20\d{2})$/);
+  if (mdy) return `${mdy[2]}-${mdy[1].padStart(2, '0')}`;
+  const compacto = s.match(/^(20\d{2})(0[1-9]|1[0-2])$/);
+  if (compacto) return `${compacto[1]}-${compacto[2]}`;
+  return null;
+}
+
 function processarTabela_(abas, tabela, arquivo, idExecucao, agora) {
-  if (!tabela.headers || !tabela.headers.length) return { aceitas: 0, rejeitadas: 0 };
+  const matrix = tabela.matrix || [];
+  if (!matrix.length) return { aceitas: 0, rejeitadas: 0 };
   const raw = [];
   const base = [];
   const erros = [];
   const chavesExistentes = carregarChaves_(abas.base);
-  tabela.rows.forEach((row, index) => {
-    if (!row.some(celula => String(celula || '').trim())) return;
-    const linha = index + 2;
+  const fileComp = competenciaDoNome_(arquivo);
+  const hi = cabecalhoBase_(matrix);
+  matrix.forEach((row, index) => {
+    if (!row || !row.some(celula => String(celula || '').trim())) return;
+    const linha = index + 1;
     raw.push([arquivo, tabela.sheetName, linha, JSON.stringify(row)]);
-    const normalizado = normalizar_(tabela.headers, row, arquivo, tabela.sheetName, linha, agora);
+    if (hi < 0) {
+      erros.push([arquivo, tabela.sheetName, linha, 'cabecalho_nao_reconhecido']);
+      return;
+    }
+    if (index <= hi) return; // titulo/cabecalho: so RAW, sem erro
+    const normalizado = normalizar_(matrix[hi], row, arquivo, tabela.sheetName, linha, agora, fileComp);
     if (normalizado.erro) {
       erros.push([arquivo, tabela.sheetName, linha, normalizado.erro]);
     } else {
@@ -355,30 +433,35 @@ function processarTabela_(abas, tabela, arquivo, idExecucao, agora) {
   return { aceitas: base.length, rejeitadas: erros.length };
 }
 
-function normalizar_(headers, row, arquivo, aba, linha, agora) {
+function normalizar_(headers, row, arquivo, aba, linha, agora, fileComp) {
   const get = aliases => {
-    const i = headers.findIndex(h => aliases.some(a => canon_(h) === canon_(a)));
+    const i = colunaIndice_(headers, aliases);
     return i >= 0 ? row[i] : '';
   };
-  const vendedorBruto = get(['vendedor', 'representante', 'nome vendedor', 'nome do vendedor']);
-  const canal = normalizarCanal_(get(['canal', 'tipo', 'mercado', 'segmento']));
-  const volume = numero_(get(['peso', 'peso total', 'volume kg', 'volume (kg)', 'volume', 'toneladas', 'tonelada']));
-  const valor = numero_(get(['valor total', 'faturamento', 'fat r$', 'receita líquida', 'receita liquida', 'valor']));
+  const vendedorBruto = String(get(VENDEDOR_ALIASES) || '').trim();
+  const canalCol = colunaIndice_(headers, CANAL_ALIASES);
+  const canalExplicit = canalCol >= 0 ? normalizarCanal_(get(CANAL_ALIASES), vendedorBruto) : '';
+  const canal = canalExplicit || (canalCol < 0 ? 'Atacado' : '');
+  const volume = numero_(get(VOLUME_ALIASES));
+  const valor = numero_(get(VALOR_ALIASES));
   const margin1 = numero_(get(['margin1_brl', 'margem 1', 'margem de contribuição 1', 'mcii reposição', 'mcii reposicao']));
-  const margin2 = numero_(get(['margin2_brl', 'margem 2', 'margem de contribuição 2', 'mcii estoque']));
+  const margin2 = numero_(get(['margin2_brl', 'margem 2', 'margem de contribuição 2', 'mcii estoque', 'mcii']));
   const previousYear = numero_(get(['previous_year_value_brl', 'valor ano anterior', 'mesmo periodo ano anterior']));
-  const metaKg = numero_(get(['meta_kg', 'meta volume', 'meta mensal kg', 'meta toneladas']));
-  const metaBrl = numero_(get(['meta_brl', 'meta valor']));
+  const metaKg = numero_(get(['meta kg', 'meta_kg', 'meta volume', 'meta mensal kg', 'meta toneladas']));
+  const metaBrl = numero_(get(['meta brl', 'meta_brl', 'meta valor']));
   const populacao = numero_(get(['população', 'populacao', 'habitantes']));
-  const consumoAco = numero_(get(['consumo aço kg capita', 'consumo aco kg capita', 'consumo per capita aço']));
-  const data = data_(get(['competência', 'competencia', 'data', 'data venda', 'data documento pedido', 'emissão', 'emissao']));
-  if (!data) return { erro: 'data/competência inválida' };
-  if (!canal) return { erro: 'canal não reconhecido' };
-  if (!vendedorBruto) return { erro: 'vendedor ausente' };
-  if (volume === null && valor === null) return { erro: 'volume e valor ausentes ou inválidos' };
+  const consumoAco = numero_(get(['consumo aço kg capita', 'consumo aco kg capita', 'consumo per capita aço', 'consumo per capita aco']));
+  const dataValor = get(DATA_ALIASES);
+  const data = data_(dataValor);
+  const compTxt = get(COMPETENCIA_ALIASES);
+  if (!canal || (canalCol >= 0 && !canalExplicit)) return { erro: 'canal_nao_reconhecido' };
+  if (!vendedorBruto) return { erro: 'vendedor_ausente' };
+  if (volume === null && valor === null) return { erro: 'volume_e_valor_ausentes' };
+  const competencia = (data ? Utilities.formatDate(data, Session.getScriptTimeZone(), 'yyyy-MM') : null)
+    || competenciaDe_(compTxt) || fileComp || null;
+  if (!competencia) return { erro: 'competencia_invalida' };
 
-  const vendedor = String(vendedorBruto).replace(/^(VARE|VCORP|ATF|ATR)\s*-\s*/i, '').trim();
-  const competencia = Utilities.formatDate(data, Session.getScriptTimeZone(), 'yyyy-MM');
+  const vendedor = String(vendedorBruto).replace(/^(VARE|VARC|VCORP|ATF|ATR|CMP|SUP)\s*-\s*/i, '').trim();
   const regiao = get(['região', 'regiao', 'micro-região', 'micro-regiao']);
   const cidade = get(['cidade', 'município', 'municipio']);
   const values = [competencia, data, canal, tipoVendedor_(vendedorBruto), vendedor,
@@ -513,10 +596,13 @@ function data_(v) {
   return isNaN(data.getTime()) ? null : data;
 }
 
-function normalizarCanal_(v) {
+function normalizarCanal_(v, vendedor) {
   const s = canon_(v);
   if (s.includes('varejo') || s === 'vare') return 'Varejo';
   if (s.includes('atacado') || s === 'atf' || s === 'atr') return 'Atacado';
+  const vend = String(vendedor || '');
+  if (/^(vare|varc|vcorp)\b/i.test(vend)) return 'Varejo';
+  if (/^(atf|atr)\b/i.test(vend)) return 'Atacado';
   return '';
 }
 
