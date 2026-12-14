@@ -5,7 +5,7 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
-import { checkCommercialDatabase, getCurrentCommercialSnapshot, listCommercialImports, recordCommercialImport, saveCurrentCommercialSnapshot } from "../commercialDb";
+import { checkCommercialDatabase, getCurrentCommercialSnapshot, getTvSettings, listCommercialImports, recordCommercialImport, saveCurrentCommercialSnapshot, saveTvSettings } from "../commercialDb";
 import { createCommercialDemoSnapshot } from "../commercialDemo";
 import { buildCommercialSnapshot, fetchCommercialRows } from "../commercialSync";
 
@@ -49,6 +49,25 @@ async function startServer() {
     } catch (error) {
       console.error("[Commercial Sync] Failed to sync spreadsheet:", error);
       return res.status(503).json({ error: "Não foi possível sincronizar a planilha comercial" });
+    }
+  });
+  const tvCounts = async () => {
+    const snapshot = await getCurrentCommercialSnapshot().catch(() => null);
+    return {
+      internal: snapshot?.sellers.filter((seller) => seller.channel === "Atacado" && seller.sellerType === "Interno").length ?? 0,
+      retail: snapshot?.sellers.filter((seller) => seller.channel === "Varejo").length ?? 0,
+      representatives: snapshot?.sellers.filter((seller) => seller.channel === "Atacado" && seller.sellerType === "Representante").length ?? 0,
+      regions: snapshot?.regions.length ?? 0,
+    };
+  };
+  app.get("/api/tv-settings", async (_req, res) => res.json({ settings: await getTvSettings(await tvCounts()) }));
+  app.put("/api/tv-settings", async (req, res) => {
+    try {
+      const settings = await saveTvSettings(req.body, await tvCounts());
+      return res.json({ settings });
+    } catch (error) {
+      console.error("[TV Settings] Failed to save settings:", error);
+      return res.status(503).json({ error: "Não foi possível salvar as configurações da TV" });
     }
   });
   app.get("/api/imports", async (_req, res) => res.json(await listCommercialImports()));

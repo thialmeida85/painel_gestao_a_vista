@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import type { CommercialSnapshot } from "../client/src/lib/commercial";
+import { normalizeTvSettings, type TvSettings } from "../client/src/lib/tvSettings";
 
 let pool: Pool | null = null;
 
@@ -99,6 +100,39 @@ export async function recordCommercialImport(input: {
     [input.filename, input.rowCount, input.acceptedCount ?? input.rowCount, input.rejectedCount ?? 0, JSON.stringify(input.headers)],
   );
   return result.rows[0] ?? null;
+}
+
+const TV_SETTINGS_KEY = "tv_schedule";
+
+export function normalizeTvSettingsForCounts(input: unknown, counts: { internal?: number; retail?: number; representatives?: number; regions?: number } = {}): TvSettings {
+  return normalizeTvSettings(input, counts);
+}
+
+export async function getTvSettings(counts: { internal?: number; retail?: number; representatives?: number; regions?: number } = {}): Promise<TvSettings | null> {
+  const db = getPool();
+  if (!db) return null;
+  try {
+    await db.query(`create table if not exists app_settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now())`);
+    const result = await db.query<{ value: TvSettings }>("select value from app_settings where key = $1", [TV_SETTINGS_KEY]);
+    if (!result.rows[0]?.value) return null;
+    return normalizeTvSettingsForCounts(result.rows[0].value, counts);
+  } catch (error) {
+    console.warn("[TV Settings] Failed to read settings:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+export async function saveTvSettings(input: unknown, counts: { internal?: number; retail?: number; representatives?: number; regions?: number } = {}): Promise<TvSettings> {
+  const settings = normalizeTvSettingsForCounts(input, counts);
+  const db = getPool();
+  if (!db) throw new Error("DATABASE_URL não está configurado.");
+  await db.query(`create table if not exists app_settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now())`);
+  await db.query(
+    `insert into app_settings (key, value, updated_at) values ($1, $2::jsonb, now())
+     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [TV_SETTINGS_KEY, JSON.stringify(settings)],
+  );
+  return settings;
 }
 
 export async function listCommercialImports(limit = 20) {

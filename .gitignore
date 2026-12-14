@@ -107,3 +107,6 @@ temp/
 *.sqlite3
 
 data/generated/
+
+# Local reference spreadsheets (commercial data; do not commit)
+planilhas de exemplo/
