@@ -18,7 +18,7 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
     openId: "sample-user",
     email: "sample@example.com",
     name: "Sample User",
-    loginMethod: "manus",
+    loginMethod: "local",
     role: "user",
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -43,20 +43,28 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
 
 describe("auth.logout", () => {
   it("clears the session cookie and reports success", async () => {
+    // Em produção (HTTPS/Render) as opções de cookie devem ser Secure+SameSite=None.
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
     const { ctx, clearedCookies } = createAuthContext();
     const caller = appRouter.createCaller(ctx);
 
-    const result = await caller.auth.logout();
+    try {
+      const result = await caller.auth.logout();
 
-    expect(result).toEqual({ success: true });
-    expect(clearedCookies).toHaveLength(1);
-    expect(clearedCookies[0]?.name).toBe(COOKIE_NAME);
-    expect(clearedCookies[0]?.options).toMatchObject({
-      maxAge: -1,
-      secure: true,
-      sameSite: "none",
-      httpOnly: true,
-      path: "/",
-    });
+      expect(result).toEqual({ success: true });
+      expect(clearedCookies).toHaveLength(1);
+      expect(clearedCookies[0]?.name).toBe(COOKIE_NAME);
+      expect(clearedCookies[0]?.options).toMatchObject({
+        maxAge: -1,
+        secure: true,
+        sameSite: "none",
+        httpOnly: true,
+        path: "/",
+      });
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
   });
 });

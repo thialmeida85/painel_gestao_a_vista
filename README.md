@@ -1,14 +1,21 @@
 # Painel de Gestão à Vista
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+Dashboard comercial de TV (React + Express/tRPC + Drizzle/PostgreSQL-Neon), executado localmente ou no Render com Node portátil.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+- `pnpm dev`: servidor de desenvolvimento (honra `PORT`, padrão 3000).
+- `pnpm build` / `pnpm start`: build e serve `dist/index.js` e `dist/public/`.
+- `pnpm db:migrate`: aplica migrations versionadas. `pnpm db:push`: gera e aplica mudanças de schema.
+- `pnpm check` / `pnpm test`: tipos e testes da aplicação.
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+## Variáveis de ambiente
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+Copie `.env.example` para `.env` e ajuste:
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+- `DATABASE_URL` — conexão PostgreSQL/Neon.
+- `JWT_SECRET` — segredo de assinatura da sessão local (defina um valor forte em produção).
+- `NODE_ENV` — `development` ou `production`.
+- `PORT` — porta HTTP (padrão 3000).
+
+## Autenticação
+
+Autenticação local por JWT em cookie httpOnly (`painelgestao_session`). Não há OAuth externo: tokens são emitidos/verificados em `server/_core/sdk.ts` a partir de `JWT_SECRET`; rotas protegidas usam `protectedProcedure`/`adminProcedure` (`role === 'admin'`).

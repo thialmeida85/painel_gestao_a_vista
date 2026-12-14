@@ -71,7 +71,7 @@ Usar `Inter` para números, tabelas e interface, com pesos 500–800. Usar `Spac
 - `client/src/pages/History.tsx`: Tela 3, 12 meses e market share regional.
 - `client/src/pages/Admin.tsx`: importação e contrato de planilhas.
 - `server/dashboard.ts`: snapshot comercial e endpoint de ingestão.
-- `public/manus-routes.json`: manifesto das quatro rotas.
+- Rotas em `client/src/App.tsx` (wouter): `/`, `/ranking`, `/historico`, `/admin`.
 
 ## Limites desta entrega
 

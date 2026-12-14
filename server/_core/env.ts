@@ -1,12 +1,11 @@
-// Platform values are read at use time. See the Webdev service/authentication skills.
+// Valores lidos de ambiente — sem dependência de plataforma.
 export const ENV = {
-  get appId() { return process.env.MANUS_PROJECT_ID ?? ""; },
-  get cookieSecret() { return process.env.MANUS_JWT_SECRET ?? ""; },
   get databaseUrl() { return process.env.DATABASE_URL ?? ""; },
-  get oAuthServerUrl() { return process.env.MANUS_OAUTH_API_URL ?? ""; },
-  // Preserve the legacy hint when supplied; otherwise roles remain application data.
-  get ownerOpenId() { return process.env.OWNER_OPEN_ID ?? ""; },
+  get jwtSecret() { return process.env.JWT_SECRET ?? ""; },
+  get cookieSecret() { return process.env.JWT_SECRET ?? ""; },
+  get nodeEnv() { return process.env.NODE_ENV ?? "development"; },
   get isProduction() { return process.env.NODE_ENV === "production"; },
-  get forgeApiUrl() { return process.env.MANUS_API_URL ?? ""; },
-  get forgeApiKey() { return process.env.MANUS_API_KEY ?? ""; },
+  get port() { return Number(process.env.PORT ?? "3000"); },
+  // Hint legado: se OWNER_OPEN_ID for definido, aquele usuário vira admin no upsert.
+  get ownerOpenId() { return process.env.OWNER_OPEN_ID ?? ""; },
 };
