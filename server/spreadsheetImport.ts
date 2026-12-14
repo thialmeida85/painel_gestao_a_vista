@@ -40,9 +40,23 @@ function dateIso(v: unknown): string | null {
 }
 function monthOf(iso: string | null, fallback: unknown): string | null {
   if (iso) return iso.slice(0, 7);
+  if (fallback instanceof Date && !isNaN(fallback.getTime())) return fallback.toISOString().slice(0, 7);
   const s = str(fallback);
-  const br = s.match(/^(\d{4})[-/](\d{1,2})/);
-  if (br) return `${br[1]}-${br[2].padStart(2, "0")}`;
+  const ymd = s.match(/^(\d{4})[-/.](0?[1-9]|1[0-2])(?:[-/.]\d{1,2})?$/);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, "0")}`;
+  const mdy = s.match(/^(0?[1-9]|1[0-2])[-/.](\d{4})$/);
+  if (mdy) return `${mdy[2]}-${mdy[1].padStart(2, "0")}`;
+  const compact = s.match(/^(\d{4})(0[1-9]|1[0-2])$/);
+  if (compact) return `${compact[1]}-${compact[2]}`;
+  return null;
+}
+function competenceFromFilename(filename: string): string | null {
+  const separated = filename.match(/(20\d{2})[-_](0?[1-9]|1[0-2])(?:[-_](?:0[1-9]|[12]\d|3[01]))?(?!\d)/);
+  if (separated) return `${separated[1]}-${separated[2].padStart(2, "0")}`;
+  const compact = filename.match(/(20\d{2})(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)/);
+  if (compact) return `${compact[1]}-${compact[2]}`;
+  const reversed = filename.match(/\b(0?[1-9]|1[0-2])[-_](20\d{2})\b/);
+  if (reversed) return `${reversed[2]}-${reversed[1].padStart(2, "0")}`;
   return null;
 }
 function channelOf(v: unknown, seller: string): string | null {
@@ -64,56 +78,91 @@ function cleanSeller(name: string): string {
 }
 function findHeaderCol(headers: string[], aliases: string[]): number {
   const wanted = aliases.map(canon);
-  return headers.findIndex((h) => wanted.includes(canon(h)));
+  const canonHeaders = headers.map((h) => canon(h));
+  const exact = canonHeaders.findIndex((h) => wanted.includes(h));
+  if (exact >= 0) return exact;
+  // Flexivel: aceita "Volume (kg)", "Peso total liquido" etc. (planilhas genericas).
+  for (const w of wanted) {
+    const idx = canonHeaders.findIndex((ch) => ch.length > 0 && (ch.includes(w) || w.includes(ch)));
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+// Aliases genericos (espelhar em client/src/lib/spreadsheetPreview.ts).
+const SELLER_ALIASES = ["vendedor", "representante", "consultor", "colaborador", "nome do vendedor"];
+const VOLUME_ALIASES = ["volume kg", "peso total", "peso", "volume", "kg", "quantidade kg", "peso liquido", "peso bruto"];
+const VALOR_ALIASES = ["valor brl", "valor total", "valor", "receita liquida", "receita", "faturamento", "valor venda", "total venda"];
+const CANAL_ALIASES = ["canal", "mercado", "canal de venda"];
+const COMP_ALIASES = ["competencia", "mes", "mes referencia", "periodo", "data base", "referencia"];
+function baseHeaderRow(matrix: unknown[][]): number {
+  const limit = Math.min(matrix.length, 10);
+  for (let i = 0; i < limit; i += 1) {
+    const headers = matrix[i].map((h) => str(h));
+    const hasSeller = findHeaderCol(headers, SELLER_ALIASES) >= 0;
+    const hasVolume = findHeaderCol(headers, VOLUME_ALIASES) >= 0;
+    const hasValor = findHeaderCol(headers, VALOR_ALIASES) >= 0;
+    if (hasSeller && hasVolume && hasValor) return i;
+  }
+  return -1;
 }
 function cellText(cell: unknown): string {
   return cell instanceof Date ? cell.toISOString().slice(0, 10) : String(cell ?? "");
 }
 
 function matrixFromSheet(ws: XLSX.WorkSheet): unknown[][] {
-  const range = XLSX.utils.decode_range(ws["!ref"] ?? "A1");
-  const rows: unknown[][] = [];
-  for (let r = range.s.r; r <= range.e.r; r += 1) {
-    const row: unknown[] = [];
-    for (let c = range.s.c; c <= range.e.c; c += 1) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c })];
-      row.push(cell ? cell.v : undefined);
+  try {
+    const range = XLSX.utils.decode_range(ws["!ref"] ?? "A1");
+    const rows: unknown[][] = [];
+    for (let r = range.s.r; r <= range.e.r; r += 1) {
+      const row: unknown[] = [];
+      for (let c = range.s.c; c <= range.e.c; c += 1) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        row.push(cell ? cell.v : undefined);
+      }
+      rows.push(row);
     }
-    rows.push(row);
+    return rows;
+  } catch {
+    return [];
   }
-  return rows;
 }
 
 function parseBase(filename: string, sheetName: string, matrix: unknown[][], out: CommercialFactRow[], reject: (reason: string) => void) {
   if (!matrix.length) return;
-  const headers = matrix[0].map((h) => str(h));
+  const hi = baseHeaderRow(matrix);
+  if (hi < 0) { reject("cabecalho_nao_reconhecido"); return; }
+  const headers = matrix[hi].map((h) => str(h));
   const col = {
-    competencia: findHeaderCol(headers, ["competencia"]),
+    competencia: findHeaderCol(headers, COMP_ALIASES),
     data: findHeaderCol(headers, ["data venda", "data", "data documento pedido"]),
-    canal: findHeaderCol(headers, ["canal"]),
+    canal: findHeaderCol(headers, CANAL_ALIASES),
     tipo: findHeaderCol(headers, ["tipo vendedor", "tipo"]),
-    vendedor: findHeaderCol(headers, ["vendedor", "representante"]),
+    vendedor: findHeaderCol(headers, SELLER_ALIASES),
     regiao: findHeaderCol(headers, ["regiao"]),
     cidade: findHeaderCol(headers, ["cidade"]),
     cliente: findHeaderCol(headers, ["cliente"]),
-    volume: findHeaderCol(headers, ["volume kg", "peso", "peso total"]),
-    valor: findHeaderCol(headers, ["valor brl", "valor total", "valor"]),
+    volume: findHeaderCol(headers, VOLUME_ALIASES),
+    valor: findHeaderCol(headers, VALOR_ALIASES),
     m1: findHeaderCol(headers, ["margin1 brl", "margem 1"]),
     m2: findHeaderCol(headers, ["margin2 brl", "margem 2", "mcii"]),
     metakg: findHeaderCol(headers, ["meta kg"]),
     metabr: findHeaderCol(headers, ["meta brl", "meta valor"]),
   };
-  for (let i = 1; i < matrix.length; i += 1) {
+  const fileComp = competenceFromFilename(filename);
+  for (let i = hi + 1; i < matrix.length; i += 1) {
     const row = matrix[i];
     if (!row.some((c) => str(c))) continue;
     const sellerRaw = col.vendedor >= 0 ? str(row[col.vendedor]) : "";
     const iso = col.data >= 0 ? dateIso(row[col.data]) : null;
-    const comp = monthOf(iso, col.competencia >= 0 ? row[col.competencia] : "");
-    const canal = channelOf(col.canal >= 0 ? row[col.canal] : "", sellerRaw);
+    const comp = monthOf(iso, col.competencia >= 0 ? row[col.competencia] : "") ?? fileComp;
+    const canalExplicit = col.canal >= 0 ? channelOf(row[col.canal], sellerRaw) : null;
+    // Sem coluna canal (planilha generica): infere pelo prefixo do vendedor ou
+    // assume Atacado/Interno. Com coluna mas valor invalido: rejeita a linha.
+    const canal = canalExplicit ?? (col.canal < 0 ? "Atacado" : null);
     const volume = col.volume >= 0 ? num(row[col.volume]) : null;
     const valor = col.valor >= 0 ? num(row[col.valor]) : null;
     if (!comp) { reject("competencia_invalida"); continue; }
-    if (!canal) { reject("canal_nao_reconhecido"); continue; }
+    if (!canal || (col.canal >= 0 && !canalExplicit)) { reject("canal_nao_reconhecido"); continue; }
     if (!sellerRaw) { reject("vendedor_ausente"); continue; }
     if (volume === null && valor === null) { reject("volume_e_valor_ausentes"); continue; }
     out.push({
@@ -270,6 +319,42 @@ function parseTargets(filename: string, sheetName: string, matrix: unknown[][], 
   }
 }
 
+function parseCsvText(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, "");
+  const firstLine = clean.split(/\r?\n/)[0] ?? "";
+  const candidates = [";", ",", "\t", "|"];
+  let delim = ",";
+  let best = -1;
+  for (const d of candidates) {
+    const count = firstLine.split(d).length - 1;
+    if (count > best) { best = count; delim = d; }
+  }
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') { field += '"'; i += 1; } else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === delim) { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && clean[i + 1] === "\n") i += 1;
+      row.push(field); field = "";
+      if (row.some((v) => v.trim())) rows.push(row.map((v) => v.trim()));
+      row = [];
+    } else field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    if (row.some((v) => v.trim())) rows.push(row.map((v) => v.trim()));
+  }
+  return rows;
+}
+
 export function parseSpreadsheetBuffer(filename: string, buffer: Buffer): ImportResult {
   const facts: CommercialFactRow[] = [];
   const rejectedByReason: Record<string, number> = {};
@@ -279,37 +364,58 @@ export function parseSpreadsheetBuffer(filename: string, buffer: Buffer): Import
 
   const isCsv = /\.csv$/i.test(filename);
   const matrices = new Map<string, unknown[][]>();
+  let loadError: string | null = null;
   if (isCsv) {
-    const text = buffer.toString("utf-8");
-    const delim = text.indexOf(";") >= 0 ? ";" : ",";
-    const lines = text.split(/\r?\n/).filter((l) => l.trim());
-    matrices.set("CSV", lines.map((l) => l.split(delim).map((c) => c.trim())));
-  } else {
-    const wb = XLSX.read(buffer, { type: "buffer", cellDates: true });
-    for (const name of wb.SheetNames) {
-      const ws = wb.Sheets[name];
-      if (ws) matrices.set(name, matrixFromSheet(ws));
+    try {
+      matrices.set("CSV", parseCsvText(buffer.toString("utf-8")));
+    } catch {
+      loadError = "arquivo_csv_invalido";
     }
+  } else {
+    try {
+      const wb = XLSX.read(buffer, { type: "buffer", cellDates: true });
+      for (const name of wb.SheetNames) {
+        const ws = wb.Sheets[name];
+        if (ws) matrices.set(name, matrixFromSheet(ws));
+      }
+      if (!matrices.size) loadError = "planilha_sem_abas";
+    } catch {
+      loadError = "formato_nao_suportado";
+    }
+  }
+  if (loadError) {
+    rejected += 1;
+    rejectedByReason[loadError] = 1;
+    return { filename, facts: [], accepted: 0, rejected, rejectedByReason, sheets: [...matrices.keys()], profiles: [] };
   }
 
   const lower = filename.toLowerCase();
   for (const [sheetName, matrix] of matrices) {
+    if (!matrix.length) continue;
     const before = facts.length;
-    if (sheetName === "BASE_COMERCIAL" || lower.endsWith(".csv")) {
+    const rejectedBefore = rejected;
+    const namedBase = sheetName.toUpperCase() === "BASE_COMERCIAL" || lower.endsWith(".csv");
+    const isProduction = /produ/i.test(filename) || /prodv6/i.test(sheetName);
+    const isMargin = /margem/i.test(filename) || /por vendedor/i.test(sheetName);
+    const isTargets = /meta/i.test(filename) || /distribui/i.test(filename);
+    if (namedBase || (!isProduction && !isMargin && !isTargets && baseHeaderRow(matrix) >= 0)) {
       parseBase(filename, sheetName, matrix, facts, reject);
       if (facts.length > before) profiles.add("base_comercial");
     }
-    if (/produ/i.test(filename) || /prodv6/i.test(sheetName)) {
+    if (isProduction && headerRowIndex(matrix, ["pedido"]) >= 0) {
       parseProduction(filename, sheetName, matrix, facts, reject);
       if (facts.length > before) profiles.add("gestao_producao");
     }
-    if (/margem/i.test(filename) || /por vendedor/i.test(sheetName)) {
+    if (isMargin && headerRowIndex(matrix, ["vendedor"]) >= 0) {
       parseMarginSeller(filename, sheetName, matrix, facts, reject);
       if (facts.length > before) profiles.add("margem_resumo");
     }
-    if (/meta/i.test(filename) || /distribui/i.test(filename)) {
+    if (isTargets && headerRowIndex(matrix, ["vendedor"]) >= 0) {
       parseTargets(filename, sheetName, matrix, facts, reject);
       if (facts.length > before) profiles.add("metas");
+    }
+    if (facts.length === before && rejected === rejectedBefore && !isProduction && !isMargin && !isTargets) {
+      reject("perfil_nao_reconhecido");
     }
   }
 
