@@ -6,6 +6,17 @@ export const COMMERCIAL_SHEET_NAME = "BASE_COMERCIAL";
 const REQUIRED_COLUMNS = ["competencia", "canal", "vendedor", "volume_kg", "valor_brl"] as const;
 const MONTH_NAMES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
+// Números por competência (mês): o mesmo vendedor pode ter várias linhas no mês
+// (por cidade/família/pedido), mas a META e o comparativo do ano anterior são
+// valores de nível de mês/vendedor — somá-los por linha inflaria os percentuais.
+// Por isso meta e previous_year são lidos uma única vez por (canal, vendedor,
+// competência); summaries fazem o mesmo por (canal, competência) na hora de
+// somar os vendedores. Ver docs/relatorio-cruzamento-dados.md.
+type CompetenciaKey = string;
+function competenciaKey(canal: Channel, vendedor: string, competencia: string): CompetenciaKey {
+  return `${canal}|${vendedor.toLowerCase()}|${competencia}`;
+}
+
 type CommercialRow = Record<string, string>;
 
 function parseCsv(text: string): string[][] {
@@ -159,6 +170,11 @@ export function mergeFactsIntoRows(baseRows: CommercialRow[], facts: FactLike[])
 export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapshot {
   if (!rows.length) throw new Error("A planilha comercial não possui linhas válidas.");
 
+  // Meta/comparativo por (canal, vendedor, competência): lidos uma única vez
+  // por mês/vendedor (ver cabeçalho do arquivo). O restante continua por linha.
+  const levelSeen = new Set<CompetenciaKey>();
+  const levelKey = (canal: Channel, vendedor: string, competencia: string) => competenciaKey(canal, vendedor, competencia);
+
   const channels = new Map<Channel, {
     volume: number;
     value: number;
@@ -271,28 +287,50 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
     };
     channelSummary.volume += volume;
     channelSummary.value += value;
-    const previousYear = parseNumber(row.previous_year_value_brl);
+    const previousYearRaw = parseNumber(row.previous_year_value_brl);
+    // ^ dedup por mes/vendedor (hasLevelValue) logo abaixo: meta e
+    //   previous_year nao somam por linha. (ver relatorio §4.1)
     const margin1 = parseNumber(row.margin1_brl);
     const margin2 = parseNumber(row.margin2_brl);
-    const targetValue = parseNumber(row.meta_brl);
-    const targetVolume = parseNumber(row.meta_kg) / 1000;
+    const targetValueRaw = parseNumber(row.meta_brl);
+    const targetVolumeRaw = parseNumber(row.meta_kg) / 1000;
+    // Meta e comparativo são por mês/vendedor: na 2ª+ linha do mesmo vendedor
+    // no mês eles entram como 0 (os summaries somam os vendedores uma vez por
+    // mês; ver bloco dos sellers abaixo e docs/relatorio-cruzamento-dados.md).
+    const level = levelKey(rowChannel, row.vendedor, competencia);
+    // Meta/ano-anterior "por mes/vendedor": a 1a linha com o valor presente
+    // consome a chave. Linha sem o valor (ex.: venda sem meta_kg) nao consome —
+    // a linha-ancora de meta/target que vem depois continua sendo a unica leitura.
+    const hasLevelValue = previousYearRaw > 0 || targetValueRaw > 0 || targetVolumeRaw > 0;
+    const firstOfMonth = !levelSeen.has(level) && hasLevelValue;
+    if (hasLevelValue) levelSeen.add(level);
+    const previousYear = firstOfMonth ? previousYearRaw : 0;
+    const targetValue = firstOfMonth ? targetValueRaw : 0;
+    const targetVolume = firstOfMonth ? targetVolumeRaw : 0;
     channelSummary.previousYear += previousYear;
     channelSummary.margin1 += margin1;
     channelSummary.margin2 += margin2;
     channelSummary.hasPreviousYear ||= previousYear > 0;
     channelSummary.hasMargin1 ||= margin1 > 0;
     channelSummary.hasMargin2 ||= margin2 > 0;
-    // Meta mensal entra uma única vez por mês; meta anual acumula as competências distintas.
+    // Meta mensal: acumulado por vendedor/mes (targetValue ja dedupado por
+    // vendedor acima). A variavel monthTarget* guarda so a competencia mais
+    // recente (rotulo); o calculo usa yearTarget* (soma de todos os meses).
     if (competencia > (channelSummary.monthTargetCompetencia || "")) {
       channelSummary.monthTargetValue = targetValue;
       channelSummary.monthTargetVolume = targetVolume;
       channelSummary.monthTargetCompetencia = competencia;
     }
-    if (!channelSummary.yearTargetMonths.has(competencia)) {
-      channelSummary.yearTargetMonths.add(competencia);
-      channelSummary.yearTargetValue += targetValue;
-      channelSummary.yearTargetVolume += targetVolume;
-    }
+    // Meta anual do canal = soma das metas por vendedor/mes (targetValue ja
+    // dedupado por vendedor acima; a 2a+ linha do mesmo vendedor entra zerada).
+    // yearTargetMonths serve so de rotulo (competencia mais recente).
+    channelSummary.yearTargetValue += targetValue;
+    channelSummary.yearTargetVolume += targetVolume;
+    channelSummary.yearTargetMonths.add(competencia);
+    // targetValue/total do canal (a soma por vendedor/mes acima ja e o
+    // denominador do % da meta anual; manter targetValue sincronizado).
+    channelSummary.targetValue = channelSummary.yearTargetValue;
+    channelSummary.targetVolume = channelSummary.yearTargetVolume;
     channelSummary.hasTargetValue ||= targetValue > 0 || channelSummary.yearTargetValue > 0;
     channelSummary.hasTargetVolume ||= targetVolume > 0 || channelSummary.yearTargetVolume > 0;
     channelSummary.count += 1;
@@ -330,6 +368,8 @@ export function buildCommercialSnapshot(rows: CommercialRow[]): CommercialSnapsh
     };
     seller.volume += volume;
     seller.value += value;
+    // previousYear/target* já estão zerados nas linhas repetidas do mês
+    // (firstOfMonth, acima) para não inflar % ano/mês nem o YoY do vendedor.
     seller.previousYear += previousYear;
     seller.margin1 += margin1;
     seller.margin2 += margin2;
